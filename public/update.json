@@ -1,7 +1,7 @@
 {
-  "versionCode": 17,
-  "versionName": "1.1.6",
-  "apkUrl": "https://github.com/Monarch-IT/asorti-orders/releases/download/v1.1.6/AsortiOrders.apk",
-  "changelog": "• Фото магазина в заказе (камера + галерея в стиле Telegram) для ориентира при доставке\n• Разрешения камеры и галереи в Android-приложении\n• Фото не попадает в печатные накладные DOCX/PDF",
+  "versionCode": 18,
+  "versionName": "1.1.7",
+  "apkUrl": "https://github.com/Monarch-IT/asorti-orders/releases/download/v1.1.7/AsortiOrders.apk",
+  "changelog": "• Исправлена работа камеры и галереи внутри Android-приложения (onShowFileChooser + FileProvider)\n• Фото магазина в заказе (камера + галерея в стиле Telegram) для ориентира при доставке\n• Фото не попадает в печатные накладные DOCX/PDF",
   "forceUpdate": true
 }
