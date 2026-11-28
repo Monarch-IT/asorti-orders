@@ -740,14 +740,15 @@ function matchProductTokens(product, tokens) {
   const rawCategory = cleanFuzzyString(product.category || '');
   const colorsText = cleanFuzzyString((product.colors || []).join(' '));
 
-  const combinedSearchText = (rawFull + ' ' + rawBrand + ' ' + rawType + ' ' + rawVolume + ' ' + rawNote + ' ' + rawCategory + ' ' + colorsText);
+  const normUmlaut = s => s.replace(/[öÖ]/g, 'o').replace(/[üÜ]/g, 'u').replace(/[äÄ]/g, 'a').replace(/[şŞ]/g, 's').replace(/[çÇ]/g, 'c').replace(/[ğĞ]/g, 'g');
+  const combinedSearchText = normUmlaut(rawFull + ' ' + rawBrand + ' ' + rawType + ' ' + rawVolume + ' ' + rawNote + ' ' + rawCategory + ' ' + colorsText);
   const words = combinedSearchText.split(/\s+/).filter(Boolean);
 
   const productNumbers = (rawFull + ' ' + rawVolume).match(/\d+([.,]\d+)?/g) || [];
   const cleanNumbers = productNumbers.map(n => n.replace(',', '.'));
 
   return tokens.every(token => {
-    const cleanTok = token.replace(/ё/g, 'е');
+    const cleanTok = normUmlaut(token.replace(/ё/g, 'е'));
 
     if (combinedSearchText.includes(cleanTok)) {
       return true;
