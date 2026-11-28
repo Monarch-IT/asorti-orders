@@ -85,6 +85,7 @@ function mapToDb(payload, customId) {
     ...(payload.coords || {}),
     ownerName: payload.ownerName || '',
     ownerPhone: payload.ownerPhone || '',
+    shopPhoto: payload.shopPhoto || null,
     dismissedFromControl: payload.dismissedFromControl === true
   };
 
@@ -118,6 +119,7 @@ function mapFromDb(row) {
       lat: coordsObj.lat || null,
       lng: coordsObj.lng || null
     },
+    shopPhoto: coordsObj.shopPhoto || row.shop_photo || null,
     dismissedFromControl: coordsObj.dismissedFromControl === true || coordsObj.dismissedFromControl === 'true',
     agentName: row.agent_name || row.agentName || 'Javohir',
     agentPhone: row.agent_phone || row.agentPhone || '',
@@ -1199,7 +1201,8 @@ async function submitOrder() {
     status: 'planned',
     createdAt: new Date().toISOString(),
     items: orderItems,
-    totalAmount: totalAmount
+    totalAmount: totalAmount,
+    shopPhoto: window._selectedShopPhotoDataUrl || null
   };
 
   const btn = document.getElementById('btnSubmitOrder');
@@ -1238,6 +1241,7 @@ async function submitOrder() {
     if (ownerNameEl) ownerNameEl.value = '';
     const ownerPhoneEl = document.getElementById('ownerPhoneInput');
     if (ownerPhoneEl) ownerPhoneEl.value = '';
+    if (typeof window.clearShopPhotoSelection === 'function') window.clearShopPhotoSelection();
     updateCartUi();
     renderProductList();
     openOrderModal(newOrder);
@@ -1488,6 +1492,25 @@ function openOrderModal(order) {
     if (noCoordsNotice) noCoordsNotice.style.display = 'block';
     if (modalMapBox) modalMapBox.style.display = 'none';
     if (yandexNavContainer) yandexNavContainer.style.display = 'none';
+  }
+
+  const modalShopPhotoBox = document.getElementById('modalShopPhotoBox');
+  const modalShopPhotoImg = document.getElementById('modalShopPhotoImg');
+  if (modalShopPhotoBox && modalShopPhotoImg) {
+    if (order.shopPhoto) {
+      modalShopPhotoImg.src = order.shopPhoto;
+      modalShopPhotoBox.style.display = 'block';
+      modalShopPhotoImg.onclick = () => {
+        const ov = document.createElement('div');
+        ov.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,0.9);display:flex;align-items:center;justify-content:center;padding:16px;cursor:zoom-out;';
+        ov.innerHTML = `<img src="${order.shopPhoto}" style="max-width:100%;max-height:100%;border-radius:12px;object-fit:contain;">`;
+        ov.onclick = () => ov.remove();
+        document.body.appendChild(ov);
+      };
+    } else {
+      modalShopPhotoBox.style.display = 'none';
+      modalShopPhotoImg.src = '';
+    }
   }
 
   let orderCost = 0;
@@ -3837,3 +3860,125 @@ async function shareBatchCostSupplierToTelegram() {
 
 const downloadBatchCostDocx = downloadBatchCostAsortiDocx;
 const shareBatchCostToTelegram = shareBatchCostAsortiToTelegram;
+
+// --- Telegram-style Shop Photo Picker (Camera + Gallery) ---
+(function initShopPhotoPicker() {
+  window._selectedShopPhotoDataUrl = null;
+
+  function compressShopPhoto(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('File read error'));
+      reader.onload = (ev) => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('Image decode error'));
+        img.onload = () => {
+          const MAX_DIM = 900;
+          let w = img.width;
+          let h = img.height;
+          if (w > MAX_DIM || h > MAX_DIM) {
+            if (w >= h) { h = Math.round(h * MAX_DIM / w); w = MAX_DIM; }
+            else { w = Math.round(w * MAX_DIM / h); h = MAX_DIM; }
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, w, h);
+          resolve(canvas.toDataURL('image/jpeg', 0.72));
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  window.clearShopPhotoSelection = function() {
+    window._selectedShopPhotoDataUrl = null;
+    const prevBox = document.getElementById('shopPhotoPreviewBox');
+    const prevImg = document.getElementById('shopPhotoPreviewImg');
+    const openBtn = document.getElementById('btnOpenShopPhotoSheet');
+    const camInp = document.getElementById('shopPhotoCameraInput');
+    const galInp = document.getElementById('shopPhotoGalleryInput');
+    if (prevBox) prevBox.style.display = 'none';
+    if (prevImg) prevImg.src = '';
+    if (openBtn) openBtn.style.display = 'flex';
+    if (camInp) camInp.value = '';
+    if (galInp) galInp.value = '';
+  };
+
+  function openShopPhotoSheet() {
+    let sheet = document.getElementById('shopPhotoSheet');
+    if (!sheet) {
+      sheet = document.createElement('div');
+      sheet.id = 'shopPhotoSheet';
+      sheet.style.cssText = 'position:fixed;inset:0;z-index:99998;background:rgba(15,23,42,0.55);backdrop-filter:blur(3px);display:flex;align-items:flex-end;justify-content:center;padding:12px;';
+      sheet.innerHTML = `
+        <div style="width:100%;max-width:460px;background:#1e293b;color:#f8fafc;border-radius:20px;padding:18px 16px 14px;box-shadow:0 20px 50px rgba(0,0,0,0.45);">
+          <div style="width:38px;height:4px;border-radius:99px;background:#475569;margin:0 auto 14px;"></div>
+          <div style="font-size:15px;font-weight:700;text-align:center;margin-bottom:14px;">Фото магазина для доставки</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px;">
+            <button type="button" id="sheetPickCamera" style="display:flex;flex-direction:column;align-items:center;gap:8px;padding:18px 12px;border-radius:14px;border:1px solid #334155;background:#0f172a;color:#f8fafc;font-weight:700;font-size:13px;cursor:pointer;">
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+              <span>Камера</span>
+            </button>
+            <button type="button" id="sheetPickGallery" style="display:flex;flex-direction:column;align-items:center;gap:8px;padding:18px 12px;border-radius:14px;border:1px solid #334155;background:#0f172a;color:#f8fafc;font-weight:700;font-size:13px;cursor:pointer;">
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#a78bfa" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+              <span>Галерея</span>
+            </button>
+          </div>
+          <button type="button" id="sheetPickCancel" style="width:100%;padding:12px;border-radius:12px;border:0;background:#334155;color:#e2e8f0;font-weight:700;font-size:13px;cursor:pointer;">Отмена</button>
+        </div>
+      `;
+      document.body.appendChild(sheet);
+      sheet.addEventListener('click', (e) => { if (e.target === sheet) sheet.style.display = 'none'; });
+      sheet.querySelector('#sheetPickCancel').onclick = () => { sheet.style.display = 'none'; };
+      sheet.querySelector('#sheetPickCamera').onclick = () => {
+        sheet.style.display = 'none';
+        document.getElementById('shopPhotoCameraInput')?.click();
+      };
+      sheet.querySelector('#sheetPickGallery').onclick = () => {
+        sheet.style.display = 'none';
+        document.getElementById('shopPhotoGalleryInput')?.click();
+      };
+    }
+    sheet.style.display = 'flex';
+  }
+
+  async function handleFileSelected(e) {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    try {
+      const dataUrl = await compressShopPhoto(file);
+      window._selectedShopPhotoDataUrl = dataUrl;
+      const prevBox = document.getElementById('shopPhotoPreviewBox');
+      const prevImg = document.getElementById('shopPhotoPreviewImg');
+      const openBtn = document.getElementById('btnOpenShopPhotoSheet');
+      if (prevImg) prevImg.src = dataUrl;
+      if (prevBox) prevBox.style.display = 'block';
+      if (openBtn) openBtn.style.display = 'none';
+      if (typeof showToast === 'function') showToast('Фото магазина прикреплено к заказу');
+    } catch (err) {
+      if (typeof showToast === 'function') showToast('Не удалось обработать фото');
+    }
+  }
+
+  function bindEvents() {
+    const openBtn = document.getElementById('btnOpenShopPhotoSheet');
+    const changeBtn = document.getElementById('btnChangeShopPhoto');
+    const removeBtn = document.getElementById('btnRemoveShopPhoto');
+    const camInp = document.getElementById('shopPhotoCameraInput');
+    const galInp = document.getElementById('shopPhotoGalleryInput');
+    if (openBtn) openBtn.onclick = openShopPhotoSheet;
+    if (changeBtn) changeBtn.onclick = openShopPhotoSheet;
+    if (removeBtn) removeBtn.onclick = window.clearShopPhotoSelection;
+    if (camInp) camInp.onchange = handleFileSelected;
+    if (galInp) galInp.onchange = handleFileSelected;
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', bindEvents);
+  } else {
+    bindEvents();
+  }
+})();

@@ -1,7 +1,7 @@
 {
-  "versionCode": 16,
-  "versionName": "1.1.5",
-  "apkUrl": "https://github.com/Monarch-IT/asorti-orders/releases/download/v1.1.5/AsortiOrders.apk",
-  "changelog": "• Построение маршрута по дорогам через OSRM с учетом текущей GPS-локации\n• Выдвижное боковое меню (сайдбар) для быстрого доступа ко всем разделам\n• Кнопка обновления в шапке и сайдбаре для удобного доступа со смартфонов\n• Адаптация нижней панели и верстки под 100% ширины экранов смартфонов",
+  "versionCode": 17,
+  "versionName": "1.1.6",
+  "apkUrl": "https://github.com/Monarch-IT/asorti-orders/releases/download/v1.1.6/AsortiOrders.apk",
+  "changelog": "• Фото магазина в заказе (камера + галерея в стиле Telegram) для ориентира при доставке\n• Разрешения камеры и галереи в Android-приложении\n• Фото не попадает в печатные накладные DOCX/PDF",
   "forceUpdate": true
 }
