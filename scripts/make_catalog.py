@@ -327,6 +327,8 @@ def draw_vector(c, kind, cx, y, h, brand, rows):
 # ---------------------------------------------------------------- photo pipeline (white bg -> cut-out)
 def cutout(path):
     im = Image.open(path).convert("RGBA")
+    if im.getextrema()[3][0] < 10:  # фон уже вырезан (есть прозрачность) — только обрезаем
+        return im.crop(im.getbbox())
     px = im.load(); w, h = im.size
     mask = Image.new("L", (w, h), 0); md = mask.load()
     seen = bytearray(w * h); stack = [(x, 0) for x in range(w)] + [(x, h - 1) for x in range(w)] + [(0, y) for y in range(h)] + [(w - 1, y) for y in range(h)]
