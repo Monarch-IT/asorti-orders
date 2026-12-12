@@ -29,7 +29,7 @@ os.makedirs(PHOTO_DIR, exist_ok=True)
 
 pdfmetrics.registerFont(TTFont("F", os.path.join(ROOT, "fonts/DejaVuSans.ttf")))
 pdfmetrics.registerFont(TTFont("FB", os.path.join(ROOT, "fonts/DejaVuSansCondensed-Bold.ttf")))
-pdfmetrics.registerFont(TTFont("FS", "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf"))
+pdfmetrics.registerFont(TTFont("FS", os.path.join(ROOT, "fonts/DejaVuSerif-Bold.ttf")))
 
 W, H = A4
 GREEN = HexColor("#0E3B2C"); GREEN2 = HexColor("#165a43")
@@ -61,6 +61,17 @@ for p in products:
 for k in list(cats):
     for g in cats[k].values():
         g.sort(key=lambda p: p["price"])
+
+
+DESC = {}
+_dp = os.path.join(OUT_DIR, "descriptions.json")
+if os.path.exists(_dp):
+    DESC = {k: v for k, v in json.load(open(_dp, encoding="utf-8")).items() if not k.startswith("_")}
+TYPE_FIX = {"кондиционеры": "Кондиционер для белья"}
+
+
+def type_label(typ):
+    return TYPE_FIX.get(typ.lower(), typ).upper()
 
 
 def slug(brand, typ):
@@ -124,14 +135,18 @@ def snowflake(c, x, y, r, a=0.0, lw=0.8):
     c.restoreState()
 
 
-def snow_layer(c, seed, n=70, col=white, alpha=0.8, area=(0, 0, W, H), big=True):
+def snow_layer(c, seed, n=70, col=white, alpha=0.8, area=(0, 0, W, H), big=True, avoid=()):
+    """avoid — список прямоугольников (x0, y0, x1, y1), где снежинок быть не должно (текст)."""
     rnd = random.Random(seed); c.saveState(); c.setFillAlpha(alpha); c.setStrokeAlpha(alpha)
     c.setFillColor(col); c.setStrokeColor(col)
     x0, y0, x1, y1 = area
     for _ in range(n):
         x = rnd.uniform(x0, x1); y = rnd.uniform(y0, y1); r = rnd.choice([1, 1.3, 1.8, 2.4])
-        if big and rnd.random() < 0.12:
-            snowflake(c, x, y, rnd.uniform(6, 12), rnd.uniform(0, 60))
+        flake = big and rnd.random() < 0.12; fr = rnd.uniform(6, 12) if flake else r; fa = rnd.uniform(0, 60)
+        if any(ax0 - fr - 3 < x < ax1 + fr + 3 and ay0 - fr - 3 < y < ay1 + fr + 3 for ax0, ay0, ax1, ay1 in avoid):
+            continue
+        if flake:
+            snowflake(c, x, y, fr, fa)
         else:
             c.circle(x, y, r, stroke=0, fill=1)
     c.restoreState()
@@ -374,7 +389,7 @@ def cover(c):
     for i, r in enumerate(range(520, 60, -70)):
         c.setFillColor(Color(1, 1, 1, .025 + .004 * i)); c.circle(W / 2, H * .46, r, stroke=0, fill=1)
     c.restoreState()
-    snow_layer(c, 7, 160, alpha=.85)
+    snow_layer(c, 7, 160, alpha=.85, avoid=[(60, H - 400, W - 60, H - 220), (W / 2 - 60, H - 210, W / 2 + 60, H - 90), (40, 36, W - 40, 58)])
     lights(c, H - 22, amp=12, n=24, seed=2)
     # gold frame
     c.setStrokeColor(GOLD); c.setLineWidth(2.2); c.roundRect(24, 24, W - 48, H - 48, 14, stroke=1, fill=0)
@@ -432,13 +447,27 @@ def section_header(c, title, blurb, idx):
     c.setFillColor(RED); c.rect(0, H - 96, W, 96, stroke=0, fill=1)
     c.setFillColor(RED2); c.rect(0, H - 96, W, 8, stroke=0, fill=1)
     c.setFillColor(GOLD); c.rect(0, H - 99, W, 3, stroke=0, fill=1)
-    snow_layer(c, 100 + idx, 40, area=(0, H - 96, W, H), alpha=.6)
+    snow_layer(c, 100 + idx, 40, area=(0, H - 96, W, H), alpha=.6, avoid=[(28, H - 82, W - 80, H - 36), (W - 80, H - 82, W - 20, H - 28)])
     lights(c, H - 8, amp=7, n=26, seed=idx)
     c.setFillColor(white); fs = 19
     while pdfmetrics.stringWidth(title, "FS", fs) > W - 130 and fs > 11: fs -= .5
     c.setFont("FS", fs); c.drawString(34, H - 58, title)
     c.setFillColor(GOLD2); c.setFont("F", 10.5); c.drawString(35, H - 76, blurb)
     star(c, W - 50, H - 55, 22, GOLD, 5, .45); star(c, W - 50, H - 55, 12, GOLD2, 5, .45)
+
+
+def section_band(c, ytop, cat, idx):
+    """Плашка нового раздела посреди страницы."""
+    h = 30; y = ytop - h
+    c.setFillColor(RED); c.roundRect(MARGIN, y, W - 2 * MARGIN, h, 8, stroke=0, fill=1)
+    c.setFillColor(GOLD); c.rect(MARGIN + 8, y, W - 2 * MARGIN - 16, 2, stroke=0, fill=1)
+    title = CAT_TITLE.get(cat, cat)
+    c.setFillColor(white); c.setFont("FS", 14); c.drawString(MARGIN + 14, y + 10, title)
+    tw = pdfmetrics.stringWidth(title, "FS", 14)
+    bl = CAT_BLURB.get(cat, ""); room = W - 2 * MARGIN - 24 - tw - 40
+    while bl and pdfmetrics.stringWidth(bl, "F", 9) > room: bl = bl[:-2].rstrip() + "…" if len(bl) > 3 else ""
+    c.setFillColor(GOLD2); c.setFont("F", 9); c.drawString(MARGIN + 24 + tw, y + 11, bl)
+    star(c, W - MARGIN - 18, y + h / 2, 9, GOLD, 5, .45)
 
 
 # ---------------------------------------------------------------- cards
@@ -448,12 +477,50 @@ TOP = H - 114; BOTTOM = 44
 ROW_H = 15; HEAD_H = 46; IMG_H = 135
 
 
-def card_height(rows):
-    return IMG_H + HEAD_H + 22 + len(rows) * ROW_H + 12
+DESC_FS = 7.6; DESC_LH = 10
+
+
+def wrap(text, font, fs, width):
+    out, cur = [], ""
+    for w in text.split():
+        t = (cur + " " + w).strip()
+        if pdfmetrics.stringWidth(t, font, fs) <= width or not cur: cur = t
+        else: out.append(cur); cur = w
+    if cur: out.append(cur)
+    return out
+
+
+def note_fits(r):
+    note = r["note"].strip()
+    if not note: return True
+    nw = pdfmetrics.stringWidth(r["volume"], "FB", 9.5)
+    return pdfmetrics.stringWidth(note, "F", 7.2) <= COL_W - 32 - nw - 66
+
+
+def desc_lines(brand, typ, rows):
+    """Строки описания под названием: цвет упаковки и длинные пометки, не влезающие в строку таблицы."""
+    d = DESC.get(slug(brand, typ), {}); parts = []
+    if d.get("color"): parts.append(("Цвет упаковки: ", d["color"]))
+    if d.get("text"): parts.append(("", d["text"]))
+    for r in rows:
+        if not note_fits(r): parts.append((r["volume"] + ": ", r["note"].strip()))
+    lines = []
+    for lab, txt in parts:
+        for i, ln in enumerate(wrap(lab + txt, "F", DESC_FS, COL_W - 28)):
+            lines.append((lab if i == 0 else "", ln[len(lab):] if i == 0 else ln))
+    return lines
+
+
+def desc_h(dl):
+    return len(dl) * DESC_LH + (8 if dl else 0)
+
+
+def card_height(rows, brand="", typ=""):
+    return IMG_H + HEAD_H + 22 + len(rows) * ROW_H + 12 + desc_h(desc_lines(brand, typ, rows))
 
 
 def draw_card(c, x, ytop, brand, typ, rows, idx):
-    h = card_height(rows); y = ytop - h
+    h = card_height(rows, brand, typ); y = ytop - h; dl = desc_lines(brand, typ, rows)
     c.saveState(); c.setFillColor(Color(0, 0, 0, .06)); c.roundRect(x + 2, y - 2.5, COL_W, h, 12, stroke=0, fill=1); c.restoreState()
     c.setFillColor(white); c.setStrokeColor(GOLD); c.setLineWidth(1.3); c.roundRect(x, y, COL_W, h, 12, stroke=1, fill=1)
     # image zone
@@ -496,12 +563,18 @@ def draw_card(c, x, ytop, brand, typ, rows, idx):
     fs = 15
     while pdfmetrics.stringWidth(name, "FB", fs) > COL_W - 28 and fs > 9: fs -= .5
     c.setFont("FB", fs); c.drawString(x + 14, ty - 14, name)
-    c.setFillColor(RED); c.setFont("F", 9); c.drawString(x + 14, ty - 28, typ.upper() if len(typ) < 26 else typ)
+    c.setFillColor(RED); c.setFont("F", 9); c.drawString(x + 14, ty - 28, type_label(typ))
+    # description
+    dy = ty - 41
+    for lab, txt in dl:
+        c.setFont("FB", DESC_FS); c.setFillColor(GREEN2); c.drawString(x + 14, dy, lab)
+        c.setFont("F", DESC_FS); c.setFillColor(HexColor("#4a5650")); c.drawString(x + 14 + pdfmetrics.stringWidth(lab, "FB", DESC_FS), dy, txt)
+        dy -= DESC_LH
     # rows
-    ry = ty - HEAD_H + 4
+    ry = ty - HEAD_H + 4 - desc_h(dl)
     c.setFillColor(GREEN); c.roundRect(x + 10, ry - 4, COL_W - 20, 16, 4, stroke=0, fill=1)
     c.setFillColor(GOLD2); c.setFont("FB", 8)
-    c.drawString(x + 16, ry + 1, "ФАСОВКА"); c.drawRightString(x + COL_W - 16, ry + 1, "ЦЕНА, СУМ")
+    c.drawString(x + 16, ry + 1, "ВЕС / ОБЪЁМ"); c.drawRightString(x + COL_W - 16, ry + 1, "ЦЕНА, СУМ")
     yy = ry - 4
     for i, r in enumerate(rows):
         yy -= ROW_H
@@ -510,7 +583,7 @@ def draw_card(c, x, ytop, brand, typ, rows, idx):
         label_txt = r["volume"]
         note = r["note"].strip()
         c.setFillColor(INK); c.setFont("FB", 9.5); c.drawString(x + 16, yy + 1, label_txt)
-        if note:
+        if note and note_fits(r):
             nw = pdfmetrics.stringWidth(label_txt, "FB", 9.5)
             avail = COL_W - 32 - nw - 66
             n = note
@@ -525,42 +598,50 @@ def draw_card(c, x, ytop, brand, typ, rows, idx):
 def build():
     c = canvas.Canvas(OUT_PDF, pagesize=A4)
     c.setTitle("Asorti — Новогодний каталог"); c.setAuthor("Asorti"); c.setSubject("Бытовая химия — каталог товаров")
-    # pre-layout to know page numbers
-    sections = []   # (cat, [pages: [(col, brand, typ, rows)]])
+    # раскладка: разделы идут потоком; новый раздел может начаться на той же странице
+    # под цветной плашкой, если под ней помещается хотя бы одна карточка
+    BAND_H = 40; avail = TOP - BOTTOM
+    pages = []   # [{"cat": первый раздел страницы, "cont": продолжение?, "items": [...]}]
+    page = None; colh = [0, 0]
+
+    def new_page(cat, cont):
+        nonlocal page, colh
+        page = {"cat": cat, "cont": cont, "items": []}; pages.append(page); colh = [0, 0]
+
     for cat, groups in cats.items():
         if not groups: continue
-        pages = []; avail = TOP - BOTTOM
-        queue = [(b, t, rows) for (b, t), rows in groups.items()]
-        while queue:
-            cur = []; colh = [0, 0]; rest = []
-            for (b, t, rows) in queue:
-                h = card_height(rows) + 12
-                col = 0 if colh[0] <= colh[1] else 1
-                if colh[col] + h > avail:
-                    col = 1 - col
-                    if colh[col] + h > avail:
-                        rest.append((b, t, rows)); continue
-                cur.append((col, colh[col], b, t, rows)); colh[col] += h
-            pages.append(cur); queue = rest
-        sections.append((cat, pages))
-    # merge «КОНДИЦИОНЕРЫ» into care section's presentation (keep separate pages if own)
-    pg = 3; entries = []
-    for cat, pages in sections:
-        entries.append((CAT_TITLE.get(cat, cat), CAT_BLURB.get(cat, ""), pg, len(cats[cat]), sum(len(v) for v in cats[cat].values())))
-        pg += len(pages)
+        cards = [(b, t, rows, card_height(rows, b, t) + 12) for (b, t), rows in groups.items()]
+        if page is None:
+            new_page(cat, False)
+        else:
+            lvl = max(colh)
+            if lvl + BAND_H + cards[0][3] <= avail:
+                page["items"].append(("band", lvl, cat)); colh = [lvl + BAND_H] * 2
+            else:
+                new_page(cat, False)
+        for b, t, rows, h in cards:
+            col = 0 if colh[0] <= colh[1] else 1
+            if colh[col] + h > avail:
+                new_page(cat, True); col = 0
+            page["items"].append(("card", col, colh[col], b, t, rows)); colh[col] += h
     cover(c)
     n = 2; idx = 0
-    for si, (cat, pages) in enumerate(sections):
-        for pi, items in enumerate(pages):
-            bg(c); footer(c, n)
-            snow_layer(c, 40 + n, 28, col=HexColor("#cfe0d8"), alpha=.9, area=(0, 30, W, TOP), big=True)
-            section_header(c, CAT_TITLE.get(cat, cat) + ("" if pi == 0 else " · ещё"), CAT_BLURB.get(cat, ""), si)
-            for col, off, b, t, rows in items:
-                x = MARGIN + col * (COL_W + GAP); ytop = TOP - off - 6
-                draw_card(c, x, ytop, b, t, rows, idx); idx += 1
-            c.showPage(); n += 1
+    titles = list(cats.keys())
+    for pg in pages:
+        cat = pg["cat"]; si = titles.index(cat)
+        bg(c); footer(c, n)
+        snow_layer(c, 40 + n, 28, col=HexColor("#cfe0d8"), alpha=.9, area=(0, 30, W, TOP), big=True)
+        section_header(c, CAT_TITLE.get(cat, cat) + (" · ещё" if pg["cont"] else ""), CAT_BLURB.get(cat, ""), si)
+        for it in pg["items"]:
+            if it[0] == "band":
+                section_band(c, TOP - it[1] - 6, it[2], titles.index(it[2]))
+                continue
+            _, col, off, b, t, rows = it
+            x = MARGIN + col * (COL_W + GAP); ytop = TOP - off - 6
+            draw_card(c, x, ytop, b, t, rows, idx); idx += 1
+        c.showPage(); n += 1
     # back page
-    bg(c, True); snow_layer(c, 99, 160, alpha=.85); lights(c, H - 22, amp=12, n=24, seed=9)
+    bg(c, True); snow_layer(c, 99, 160, alpha=.85, avoid=[(70, 110, W - 70, 285), (W / 2 - 120, 300, W / 2 + 120, 560)]); lights(c, H - 22, amp=12, n=24, seed=9)
     c.setStrokeColor(GOLD); c.setLineWidth(2.2); c.roundRect(24, 24, W - 48, H - 48, 14, stroke=1, fill=0)
     tree(c, W / 2, 330, 210, 160)
     c.setFillColor(GOLD); c.setFont("FS", 34); c.drawCentredString(W / 2, 260, "С Новым годом!")
