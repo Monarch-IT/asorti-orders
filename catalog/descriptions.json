@@ -92,5 +92,14 @@
  },
  "lenor_poroshok": {
   "color": "голубая коробка"
+ },
+ "persil_vedro": {
+  "color": "зелёное ведро"
+ },
+ "tide_vedro": {
+  "color": "оранжевое ведро"
+ },
+ "waschingo_shampun": {
+  "color": "зелёная бутылка"
  }
 }
