@@ -60,7 +60,12 @@ CAT_BLURB = {
 }
 MERGE = {}
 # позиции, которых нет в продаже: в приложении остаются, в каталог не попадают
-EXCLUDE = {("Perwoll", "Ведро")}
+EXCLUDE = set()
+# цены только для каталога (в приложении/на сайте не меняются): (бренд, тип, фасовка) -> цена
+PRICE_FIX = {("Иран гель", "Гель для стирки", "2.4 л"): 100000}
+for p in products:
+    k = (p["brand"], p["type"], p["volume"])
+    if k in PRICE_FIX: p["price"] = PRICE_FIX[k]
 cats = OrderedDict((k, OrderedDict()) for k in CAT_ORDER if k not in MERGE)
 for p in products:
     if (p["brand"], p["type"]) in EXCLUDE: continue
