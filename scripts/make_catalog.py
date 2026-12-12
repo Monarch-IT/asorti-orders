@@ -343,7 +343,7 @@ def cutout(path):
 
 
 def find_photo(sl):
-    for ext in ("png", "jpg", "jpeg", "webp"):
+    for ext in ("png", "jpg", "jpeg", "webp"):  # png = уже вырезан/прозрачный; jpg = рисуем как есть
         p = os.path.join(PHOTO_DIR, f"{sl}.{ext}")
         if os.path.exists(p): return p
     return None
@@ -445,7 +445,7 @@ def section_header(c, title, blurb, idx):
 MARGIN = 28; GAP = 14
 COL_W = (W - 2 * MARGIN - GAP) / 2
 TOP = H - 114; BOTTOM = 44
-ROW_H = 15; HEAD_H = 46; IMG_H = 100
+ROW_H = 15; HEAD_H = 46; IMG_H = 135
 
 
 def card_height(rows):
@@ -471,12 +471,19 @@ def draw_card(c, x, ytop, brand, typ, rows, idx):
     cx = x + COL_W / 2; sl = slug(brand, typ); ph = find_photo(sl)
     kind = kind_of(brand, typ, rows)
     if ph:
-        im = cutout(ph); iw, ih = im.size; sc = min((COL_W - 50) / iw, (IMG_H - 50) / ih)
+        raw = not ph.lower().endswith(".png")
+        im = Image.open(ph).convert("RGB") if raw else cutout(ph)
+        iw, ih = im.size; sc = min((COL_W - 50) / iw, (IMG_H - 42) / ih)
         dw, dh = iw * sc, ih * sc; shadow(c, cx, iy + 14, dw * .9)
-        c.drawImage(ImageReader(im), cx - dw / 2, iy + 15, dw, dh, mask="auto")
+        if raw:
+            c.saveState(); pp = c.beginPath(); pp.roundRect(cx - dw / 2, iy + 15, dw, dh, 4); c.clipPath(pp, stroke=0, fill=0)
+            c.drawImage(ImageReader(im), cx - dw / 2, iy + 15, dw, dh); c.restoreState()
+            c.setStrokeColor(HexColor("#e3e8e5")); c.setLineWidth(.6); c.roundRect(cx - dw / 2, iy + 15, dw, dh, 4, stroke=1, fill=0)
+        else:
+            c.drawImage(ImageReader(im), cx - dw / 2, iy + 15, dw, dh, mask="auto")
         hat_y, hat_x = iy + 15 + dh - 2, cx - dw * .12; hw = min(dw * .5, 44)
     else:
-        top, hx = draw_vector(c, kind, cx, iy + 15, IMG_H - 50, brand, rows)
+        top, hx = draw_vector(c, kind, cx, iy + 15, IMG_H - 46, brand, rows)
         hat_y, hat_x = top - 1, hx; hw = 34
     santa_hat(c, hat_x, hat_y, hw, tilt=-10)
     holly(c, x + 20, iy + 18, 13); star(c, x + COL_W - 22, iy + IMG_H - 20, 7, GOLD, 5, .45)
@@ -541,8 +548,8 @@ def build():
     for cat, pages in sections:
         entries.append((CAT_TITLE.get(cat, cat), CAT_BLURB.get(cat, ""), pg, len(cats[cat]), sum(len(v) for v in cats[cat].values())))
         pg += len(pages)
-    cover(c); contents(c, entries)
-    n = 3; idx = 0
+    cover(c)
+    n = 2; idx = 0
     for si, (cat, pages) in enumerate(sections):
         for pi, items in enumerate(pages):
             bg(c); footer(c, n)
