@@ -39,21 +39,26 @@ CREAM = HexColor("#FFF8E8"); INK = HexColor("#1d2b25")
 
 # ---------------------------------------------------------------- data
 products = json.load(open(os.path.join(ROOT, "products.json"), encoding="utf-8"))
-CAT_ORDER = ["СТИРАЛЬНЫЕ ПОРОШКИ", "ГЕЛИ ДЛЯ СТИРКИ", "КАПСУЛЫ ДЛЯ СТИРКИ",
-             "ЧИСТЯЩИЕ И МОЮЩИЕ СРЕДСТВА", "УХОД ЗА СОБОЙ И КОНДИЦИОНЕРЫ", "КОНДИЦИОНЕРЫ"]
-CAT_TITLE = {"УХОД ЗА СОБОЙ И КОНДИЦИОНЕРЫ": "ШАМПУНИ И УХОД ЗА СОБОЙ"}
+# разделы и названия — как фильтры на сайте (public/index.html, #categoryChips)
+CAT_ORDER = ["СТИРАЛЬНЫЕ ПОРОШКИ", "КОНДИЦИОНЕРЫ", "ГЕЛИ ДЛЯ СТИРКИ", "КАПСУЛЫ ДЛЯ СТИРКИ",
+             "ЧИСТЯЩИЕ И МОЮЩИЕ СРЕДСТВА", "УХОД ЗА СОБОЙ И КОНДИЦИОНЕРЫ"]
+CAT_TITLE = {
+    "СТИРАЛЬНЫЕ ПОРОШКИ": "Порошки",
+    "КОНДИЦИОНЕРЫ": "Кондиционеры",
+    "ГЕЛИ ДЛЯ СТИРКИ": "Гели",
+    "КАПСУЛЫ ДЛЯ СТИРКИ": "Капсулы",
+    "ЧИСТЯЩИЕ И МОЮЩИЕ СРЕДСТВА": "Чистящие",
+    "УХОД ЗА СОБОЙ И КОНДИЦИОНЕРЫ": "Шампуни / Уход",
+}
 CAT_BLURB = {
     "СТИРАЛЬНЫЕ ПОРОШКИ": "Порошки и вёдра для идеальной чистоты",
+    "КОНДИЦИОНЕРЫ": "Мягкость и аромат белья",
     "ГЕЛИ ДЛЯ СТИРКИ": "Жидкие средства для бережной стирки",
     "КАПСУЛЫ ДЛЯ СТИРКИ": "Удобно, чисто, без лишних движений",
-    "ЧИСТЯЩИЕ И МОЮЩИЕ СРЕДСТВА": "Блеск дома к празднику",
+    "ЧИСТЯЩИЕ И МОЮЩИЕ СРЕДСТВА": "Чистящие и моющие средства для дома",
     "УХОД ЗА СОБОЙ И КОНДИЦИОНЕРЫ": "Шампуни для всей семьи",
-    "КОНДИЦИОНЕРЫ": "Мягкость и аромат белья",
 }
-MERGE = {"КАПСУЛЫ ДЛЯ СТИРКИ": "ГЕЛИ ДЛЯ СТИРКИ", "КОНДИЦИОНЕРЫ": "УХОД ЗА СОБОЙ И КОНДИЦИОНЕРЫ"}
-CAT_TITLE.update({"ГЕЛИ ДЛЯ СТИРКИ": "ГЕЛИ И КАПСУЛЫ ДЛЯ СТИРКИ", "УХОД ЗА СОБОЙ И КОНДИЦИОНЕРЫ": "ШАМПУНИ, УХОД И КОНДИЦИОНЕРЫ"})
-CAT_BLURB.update({"ГЕЛИ ДЛЯ СТИРКИ": "Жидкие средства и капсулы для бережной стирки",
-                  "УХОД ЗА СОБОЙ И КОНДИЦИОНЕРЫ": "Шампуни для всей семьи и кондиционеры для белья"})
+MERGE = {}
 # позиции, которых нет в продаже: в приложении остаются, в каталог не попадают
 EXCLUDE = {("Perwoll", "Ведро")}
 cats = OrderedDict((k, OrderedDict()) for k in CAT_ORDER if k not in MERGE)
@@ -70,6 +75,16 @@ DESC = {}
 _dp = os.path.join(OUT_DIR, "descriptions.json")
 if os.path.exists(_dp):
     DESC = {k: v for k, v in json.load(open(_dp, encoding="utf-8")).items() if not k.startswith("_")}
+# цвета/вкусы товаров с сайта (public/products_data.js, поле colors)
+SITE_COLORS = {}
+_sp = os.path.join(ROOT, "public/products_data.js")
+if os.path.exists(_sp):
+    _src = open(_sp, encoding="utf-8").read()
+    for _p in json.loads(_src[_src.index("["):_src.rindex("]") + 1]):
+        if _p.get("colors"):
+            SITE_COLORS.setdefault((_p["brand"], _p["type"]), [])
+            for _c in _p["colors"]:
+                if _c not in SITE_COLORS[(_p["brand"], _p["type"])]: SITE_COLORS[(_p["brand"], _p["type"])].append(_c)
 TYPE_FIX = {"кондиционеры": "Кондиционер для белья"}
 
 
@@ -462,24 +477,24 @@ def section_header(c, title, blurb, idx):
 
 
 def section_band(c, ytop, cat, idx):
-    """Плашка нового раздела посреди страницы."""
-    h = 30; y = ytop - h
-    c.setFillColor(RED); c.roundRect(MARGIN, y, W - 2 * MARGIN, h, 8, stroke=0, fill=1)
-    c.setFillColor(GOLD); c.rect(MARGIN + 8, y, W - 2 * MARGIN - 16, 2, stroke=0, fill=1)
+    """Заголовок раздела: один раз в начале раздела, дальше только карточки."""
+    h = 40; y = ytop - h
+    c.setFillColor(RED); c.roundRect(MARGIN, y, W - 2 * MARGIN, h, 10, stroke=0, fill=1)
+    c.setFillColor(GOLD); c.rect(MARGIN + 10, y, W - 2 * MARGIN - 20, 2.4, stroke=0, fill=1)
     title = CAT_TITLE.get(cat, cat)
-    c.setFillColor(white); c.setFont("FS", 14); c.drawString(MARGIN + 14, y + 10, title)
-    tw = pdfmetrics.stringWidth(title, "FS", 14)
-    bl = CAT_BLURB.get(cat, ""); room = W - 2 * MARGIN - 24 - tw - 40
-    while bl and pdfmetrics.stringWidth(bl, "F", 9) > room: bl = bl[:-2].rstrip() + "…" if len(bl) > 3 else ""
-    c.setFillColor(GOLD2); c.setFont("F", 9); c.drawString(MARGIN + 24 + tw, y + 11, bl)
-    star(c, W - MARGIN - 18, y + h / 2, 9, GOLD, 5, .45)
+    c.setFillColor(white); c.setFont("FS", 21); c.drawString(MARGIN + 16, y + 13, title)
+    tw = pdfmetrics.stringWidth(title, "FS", 21)
+    bl = CAT_BLURB.get(cat, ""); room = W - 2 * MARGIN - 30 - tw - 50
+    while bl and pdfmetrics.stringWidth(bl, "F", 10) > room: bl = bl[:-2].rstrip() + "…" if len(bl) > 3 else ""
+    c.setFillColor(GOLD2); c.setFont("F", 10); c.drawString(MARGIN + 30 + tw, y + 15, bl)
+    star(c, W - MARGIN - 22, y + h / 2, 12, GOLD, 5, .45); star(c, W - MARGIN - 22, y + h / 2, 6, GOLD2, 5, .45)
 
 
 # ---------------------------------------------------------------- cards
 MARGIN = 28; GAP = 14
 COL_W = (W - 2 * MARGIN - GAP) / 2
-TOP = H - 114; BOTTOM = 44
-ROW_H = 15; HEAD_H = 46; IMG_H = 135
+TOP = H - 46; BOTTOM = 44
+ROW_H = 14; HEAD_H = 46; IMG_H = 100
 
 
 DESC_FS = 7.6; DESC_LH = 10
@@ -505,7 +520,8 @@ def note_fits(r):
 def desc_lines(brand, typ, rows):
     """Строки описания под названием: цвет упаковки и длинные пометки, не влезающие в строку таблицы."""
     d = DESC.get(slug(brand, typ), {}); parts = []
-    if d.get("color"): parts.append(("Цвет упаковки: ", d["color"]))
+    if (brand, typ) in SITE_COLORS: parts.append(("Цвета: ", ", ".join(SITE_COLORS[(brand, typ)])))
+    elif d.get("color"): parts.append(("Цвет упаковки: ", d["color"]))
     if d.get("text"): parts.append(("", d["text"]))
     for r in rows:
         if not note_fits(r): parts.append((r["volume"] + ": ", r["note"].strip()))
@@ -614,13 +630,15 @@ def build():
     c.setTitle("Asorti — Новогодний каталог"); c.setAuthor("Asorti"); c.setSubject("Бытовая химия — каталог товаров")
     # раскладка: разделы идут потоком; новый раздел может начаться на той же странице
     # под цветной плашкой, если под ней помещается хотя бы одна карточка
-    BAND_H = 40; avail = TOP - BOTTOM
+    BAND_H = 52; avail = TOP - BOTTOM
     pages = []   # [{"cat": первый раздел страницы, "cont": продолжение?, "items": [...]}]
     page = None; colh = [0, 0]
 
     def new_page(cat, cont):
         nonlocal page, colh
         page = {"cat": cat, "cont": cont, "items": []}; pages.append(page); colh = [0, 0]
+        if not cont:   # заголовок раздела — только один раз, в начале раздела
+            page["items"].append(("band", 0, cat)); colh = [BAND_H] * 2
 
     for cat, groups in cats.items():
         if not groups: continue
@@ -649,7 +667,7 @@ def build():
         cat = pg["cat"]; si = titles.index(cat)
         bg(c); footer(c, n)
         snow_layer(c, 40 + n, 28, col=HexColor("#cfe0d8"), alpha=.9, area=(0, 30, W, TOP), big=True)
-        section_header(c, CAT_TITLE.get(cat, cat) + (" · ещё" if pg["cont"] else ""), CAT_BLURB.get(cat, ""), si)
+        lights(c, H - 6, amp=6, n=26, seed=si)
         for it in pg["items"]:
             if it[0] == "band":
                 section_band(c, TOP - it[1] - 6, it[2], titles.index(it[2]))

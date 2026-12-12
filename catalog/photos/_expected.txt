@@ -8,12 +8,14 @@ tide_vedro	Tide — Ведро
 mif_poroshok	Mif — Порошок
 yumos_poroshok	Yumoş — Порошок
 lenor_poroshok	Lenor — Порошок
+yumos_konditsionery	Yumoş — Кондиционеры
+vernel_konditsionery	Vernel — Кондиционеры
 ariel_gel	Ariel — Гель
 persil_gel	Persil — Гель
 iran_gel_gel_dlya_stirki	Иран гель — Гель для стирки
 perwoll_gel_dlya_stirki	Perwoll — Гель для стирки
-ariel_kapsuly_dlya_stirki	Ariel — Капсулы для стирки
 kop_m_plus_kopum_gel	Köpüm Plus(Kopum) — Гель
+ariel_kapsuly_dlya_stirki	Ariel — Капсулы для стирки
 barf_chistyaschee_sredstvo	Barf — Чистящее средство
 comet_chistyaschiy_poroshok	Comet — Чистящий порошок
 domestos_chistyaschiy_gel	Domestos — Чистящий гель
@@ -26,11 +28,9 @@ raksha_raksha_chistyaschiy_poroshok	Raksha (Ракша) — Чистящий п�
 clear_shampun	Clear — Шампунь
 head_shoulders_shampun	Head & Shoulders — Шампунь
 waschingo_shampun	Waschingo — Шампунь
-yumos_konditsionery	Yumoş — Кондиционеры
 palmolive_shampun	Palmolive — Шампунь
 l_oreal_elseve_shampun	L'Oréal Elseve — Шампунь
 pantene_pro_v_shampun	Pantene Pro-V — Шампунь
 garnier_fructis_shampun	Garnier Fructis — Шампунь
 dove_shampun	Dove — Шампунь
-vernel_konditsionery	Vernel — Кондиционеры
 kerasys_shampun	Kerasys — Шампунь
