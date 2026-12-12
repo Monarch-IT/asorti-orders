@@ -485,7 +485,7 @@ def draw_card(c, x, ytop, brand, typ, rows, idx):
     else:
         top, hx = draw_vector(c, kind, cx, iy + 15, IMG_H - 46, brand, rows)
         hat_y, hat_x = top - 1, hx; hw = 34
-    santa_hat(c, hat_x, hat_y, hw, tilt=-10)
+    # santa_hat(c, hat_x, hat_y, hw, tilt=-10)  # колпаки отключены по просьбе
     holly(c, x + 20, iy + 18, 13); star(c, x + COL_W - 22, iy + IMG_H - 20, 7, GOLD, 5, .45)
     snowflake(c, x + 22, iy + IMG_H - 24, 8, 10); c.setStrokeColor(HexColor("#a9c9bd")); snowflake(c, x + COL_W - 40, iy + 48, 6, 20)
     c.restoreState()
