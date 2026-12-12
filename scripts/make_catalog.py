@@ -13,7 +13,7 @@
 import json, math, os, random, re, sys
 from collections import OrderedDict
 
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
 from reportlab.lib.colors import HexColor, Color, white
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.utils import ImageReader
@@ -564,6 +564,7 @@ def draw_card(c, x, ytop, brand, typ, rows, idx, h=None, desc_hh=None):
     if ph:
         raw = not ph.lower().endswith(".png")
         im = Image.open(ph).convert("RGB") if raw else cutout(ph)
+        im = im.copy(); im.thumbnail((300, 300), Image.LANCZOS)   # в карточке хватает, PDF меньше
         iw, ih = im.size; sc = min((COL_W - 50) / iw, (IMG_H - 42) / ih)
         dw, dh = iw * sc, ih * sc; shadow(c, cx, iy + 14, dw * .9)
         if raw:
@@ -634,6 +635,7 @@ def prod_img(sl):
     if sl not in _IMG:
         pth = os.path.join(PHOTO_DIR, sl + ".png")
         _IMG[sl] = cutout(pth) if os.path.exists(pth) else None
+        if _IMG[sl] is not None and max(_IMG[sl].size) > 1000: _IMG[sl].thumbnail((1000, 1000), Image.LANCZOS)
     return _IMG[sl]
 
 
@@ -641,6 +643,7 @@ def put(c, sl, cx, y, h, flip=False, max_w=None):
     """Ставит товар: центр по x, низ на y, высота h. Возвращает (ширина, верх)."""
     im = prod_img(sl)
     if im is None: return 0, y
+    im = im.copy(); im.thumbnail((300, 300), Image.LANCZOS)
     if flip: im = im.transpose(Image.FLIP_LEFT_RIGHT)
     w = im.width * h / im.height
     if max_w and w > max_w: h = h * max_w / w; w = max_w
@@ -790,6 +793,119 @@ def scene_tree(c, n):
     footer(c, n); c.showPage()
 
 
+# ---------------------------------------------------------------- фото-сцены (фоны сгенерированы, товары — настоящие фото)
+SCENE_DIR = os.path.join(OUT_DIR, "scenes")
+PW = 1152; PH = int(PW * H / W)   # пиксели страницы
+
+
+def _prod(sl):
+    im = prod_img(sl)
+    return None if im is None else im.copy()
+
+
+def compose(bgname, y0, items, tint=None):
+    """Фон + товары с тенями и отражениями. items: (slug, cx, base_y, height, reflect)."""
+    bgim = Image.open(os.path.join(SCENE_DIR, bgname)).convert("RGB")
+    bgim = bgim.crop((0, y0, PW, y0 + PH)).convert("RGBA")
+    for sl, cx, base, hh, refl in items:
+        im = _prod(sl)
+        if im is None: continue
+        ww = int(im.width * hh / im.height); im = im.resize((ww, hh), Image.LANCZOS)
+        if tint:
+            a = im.getchannel("A")
+            im = Image.composite(Image.blend(im, Image.new("RGBA", im.size, tint + (255,)), .07), im, a)
+        x = int(cx - ww / 2); y = int(base - hh)
+        # мягкая падающая тень
+        sh = Image.new("RGBA", (ww + 80, hh + 80), (0, 0, 0, 0))
+        a = im.getchannel("A").point(lambda v: int(v * .45))
+        sh.paste((0, 0, 0, 255), (40, 40), a); sh = sh.filter(ImageFilter.GaussianBlur(16))
+        bgim.alpha_composite(sh, (x - 40 + 14, y - 40 + 10))
+        # контактная тень
+        ct = Image.new("RGBA", (int(ww * 1.3), 60), (0, 0, 0, 0)); d = ImageDraw.Draw(ct)
+        d.ellipse((ww * .12, 18, ww * 1.18, 42), fill=(0, 0, 0, 150)); ct = ct.filter(ImageFilter.GaussianBlur(9))
+        bgim.alpha_composite(ct, (int(cx - ww * .65), int(base - 30)))
+        if refl:   # отражение на глянцевой поверхности
+            rf = im.transpose(Image.FLIP_TOP_BOTTOM); rh = max(1, int(hh * .35))
+            grad = Image.new("L", (ww, hh), 0); gd = ImageDraw.Draw(grad)
+            for yy in range(rh): gd.line((0, yy, ww, yy), fill=int(75 * (1 - yy / rh)))
+            rf.putalpha(ImageChops.darker(rf.getchannel("A"), grad))
+            bgim.alpha_composite(rf.filter(ImageFilter.GaussianBlur(1.2)), (x, int(base) - 2))
+        bgim.alpha_composite(im, (x, y))
+    return bgim.convert("RGB")
+
+
+def full_bleed(c, im):
+    import io
+    buf = io.BytesIO(); im.convert("RGB").save(buf, "JPEG", quality=86, optimize=True); buf.seek(0)
+    c.drawImage(ImageReader(buf), 0, 0, W, H)
+
+
+def shadow_text(c, txt, x, y, font, fs, col, centred=True, sh=.55, off=1.6):
+    c.setFont(font, fs)
+    c.saveState(); c.setFillColor(Color(0, 0, 0, sh)); (c.drawCentredString if centred else c.drawString)(x + off, y - off, txt); c.restoreState()
+    c.setFont(font, fs); c.setFillColor(col); (c.drawCentredString if centred else c.drawString)(x, y, txt)
+
+
+def top_shade(c, h, alpha=.55):
+    c.saveState()
+    for i in range(30):
+        c.setFillColor(Color(0, 0, 0, alpha * (1 - i / 30) / 6)); c.rect(0, H - h * (i + 1) / 30, W, h * (i + 1) / 30, stroke=0, fill=1)
+    c.restoreState()
+
+
+def photo_cover(c):
+    im = compose("bg_cover.jpg", 419, [
+        ("domestos_chistyaschiy_gel", 455, 990, 400, True), ("ariel_gel", 700, 990, 430, True),
+        ("fairy_sredstvo_dlya_mytya_posudy", 290, 1030, 380, True), ("vernel_konditsionery", 585, 1040, 370, True),
+        ("lenor_poroshok", 870, 1035, 340, True)])
+    full_bleed(c, im)
+    top_shade(c, 330, .5)
+    logo = os.path.join(ROOT, "public/logo_transparent.png")
+    c.saveState(); c.setFillColor(Color(1, 1, 1, .92)); c.circle(W / 2, H - 92, 40, stroke=0, fill=1); c.restoreState()
+    c.setStrokeColor(GOLD); c.setLineWidth(2); c.circle(W / 2, H - 92, 40, stroke=1, fill=0)
+    c.drawImage(ImageReader(logo), W / 2 - 30, H - 122, 60, 60, mask="auto", preserveAspectRatio=True)
+    shadow_text(c, "A S O R T I", W / 2, H - 152, "FS", 13, GOLD2)
+    shadow_text(c, "НОВОГОДНИЙ", W / 2, H - 205, "FS", 42, white, off=2.2)
+    shadow_text(c, "КАТАЛОГ", W / 2, H - 262, "FS", 58, GOLD, off=2.6)
+    c.setStrokeColor(GOLD); c.setLineWidth(1); c.line(W / 2 - 120, H - 282, W / 2 + 120, H - 282)
+    star(c, W / 2, H - 282, 6, GOLD, 5, .45)
+    shadow_text(c, "Бытовая химия  •  Порошки  •  Гели  •  Шампуни", W / 2, H - 304, "F", 12.5, GOLD2)
+    # нижняя плашка
+    c.setFillColor(Color(0.03, .12, .08, .78)); c.rect(0, 0, W, 46, stroke=0, fill=1)
+    c.setFillColor(GOLD); c.rect(0, 46, W, 1.6, stroke=0, fill=1)
+    c.setFillColor(GOLD2); c.setFont("FB", 11); c.drawCentredString(W / 2, 18, "С Новым 2027 годом!  •  Yangi yil bilan!")
+    c.showPage()
+
+
+def photo_scene(c, n, bgname, y0, items, title, sub, text_top=True, tint=None, dark_text=False):
+    im = compose(bgname, y0, items, tint)
+    full_bleed(c, im)
+    if text_top:
+        top_shade(c, 170, .6)
+        shadow_text(c, title, W / 2, H - 70, "FS", 32, GOLD2, off=2)
+        shadow_text(c, sub, W / 2, H - 96, "F", 12.5, white)
+    else:
+        col = GREEN if dark_text else white
+        c.setFillColor(col); c.setFont("FS", 30); c.drawCentredString(W / 2, 112, title)
+        c.setFillColor(RED if dark_text else GOLD2); c.setFont("F", 12.5); c.drawCentredString(W / 2, 88, sub)
+    footer(c, n); c.showPage()
+
+
+def photo_back(c):
+    im = compose("bg_back.jpg", 300, [])
+    full_bleed(c, im)
+    shadow_text(c, "С Новым годом!", W / 2, H - 230, "FS", 44, GOLD, off=2.4)
+    shadow_text(c, "Благодарим, что вы с нами. Пусть новый год принесёт", W / 2, H - 270, "F", 13, white)
+    shadow_text(c, "здоровье, тепло и чистоту в каждый дом!", W / 2, H - 289, "F", 13, white)
+    shadow_text(c, "Цены указаны в сумах. Актуальность цен уточняйте у менеджера.", W / 2, H - 330, "FB", 10.5, GOLD2)
+    logo = os.path.join(ROOT, "public/logo_transparent.png")
+    c.saveState(); c.setFillColor(Color(1, 1, 1, .92)); c.circle(W / 2, H - 120, 36, stroke=0, fill=1); c.restoreState()
+    c.setStrokeColor(GOLD); c.setLineWidth(2); c.circle(W / 2, H - 120, 36, stroke=1, fill=0)
+    c.drawImage(ImageReader(logo), W / 2 - 27, H - 147, 54, 54, mask="auto", preserveAspectRatio=True)
+    shadow_text(c, "ASORTI", W / 2, H - 178, "FS", 16, GOLD2)
+    c.showPage()
+
+
 def build():
     c = canvas.Canvas(OUT_PDF, pagesize=A4)
     c.setTitle("Asorti — Новогодний каталог"); c.setAuthor("Asorti"); c.setSubject("Бытовая химия — каталог товаров")
@@ -825,9 +941,21 @@ def build():
             for col, (b, t, rows, _) in enumerate(row):
                 page["items"].append(("card", col, colh[0], b, t, rows, rh - 12, rdh))
             colh = [colh[0] + rh] * 2
-    cover(c)
-    scene_sleigh(c, 2)
-    n = 3; idx = 0
+    photo_cover(c)
+    photo_scene(c, 2, "bg_fireplace.jpg", 380, [
+        ("head_shoulders_shampun", 200, 1230, 360, False), ("palmolive_shampun", 355, 1250, 340, False),
+        ("dove_shampun", 500, 1225, 370, False), ("garnier_fructis_shampun", 650, 1250, 350, False),
+        ("pantene_pro_v_shampun", 800, 1225, 365, False), ("kerasys_shampun", 955, 1255, 330, False)],
+        "Уют в каждом доме", "Шампуни для всей семьи — тепло праздника рядом", tint=(255, 170, 80))
+    photo_scene(c, 3, "bg_forest.jpg", 200, [
+        ("ariel_vedro", 230, 1330, 300, False), ("persil_poroshok", 420, 1360, 380, False),
+        ("tide_poroshok", 640, 1380, 330, False), ("yumos_poroshok", 870, 1400, 300, False)],
+        "Зимняя сказка чистоты", "Порошки и вёдра — запас на все праздники", tint=(150, 180, 255))
+    photo_scene(c, 4, "bg_laundry.jpg", 300, [
+        ("ariel_gel", 240, 1190, 360, True), ("vernel_konditsionery", 420, 1200, 330, True),
+        ("perwoll_gel_dlya_stirki", 640, 1200, 300, True), ("ariel_kapsuly_dlya_stirki", 850, 1210, 300, True)],
+        "Праздничная стирка", "Гели и капсулы — свежесть к Новому году", text_top=False, dark_text=True)
+    n = 5; idx = 0
     titles = list(cats.keys())
     for pg in pages:
         cat = pg["cat"]; si = titles.index(cat)
@@ -842,18 +970,10 @@ def build():
             x = MARGIN + col * (COL_W + GAP); ytop = TOP - off - 6
             draw_card(c, x, ytop, b, t, rows, idx, rh, rdh); idx += 1
         c.showPage(); n += 1
+    scene_sleigh(c, n); n += 1
     scene_tree(c, n); n += 1
-    # back page
-    bg(c, True); snow_layer(c, 99, 160, alpha=.85, avoid=[(70, 110, W - 70, 285), (W / 2 - 120, 300, W / 2 + 120, 560)]); lights(c, H - 22, amp=12, n=24, seed=9)
-    c.setStrokeColor(GOLD); c.setLineWidth(2.2); c.roundRect(24, 24, W - 48, H - 48, 14, stroke=1, fill=0)
-    tree(c, W / 2, 330, 210, 160)
-    c.setFillColor(GOLD); c.setFont("FS", 34); c.drawCentredString(W / 2, 260, "С Новым годом!")
-    c.setFillColor(white); c.setFont("F", 13)
-    c.drawCentredString(W / 2, 230, "Благодарим, что вы с нами. Пусть новый год принесёт")
-    c.drawCentredString(W / 2, 212, "здоровье, тепло и чистоту в каждый дом!")
-    c.setFillColor(GOLD2); c.setFont("FB", 11); c.drawCentredString(W / 2, 170, "Цены указаны в сумах. Актуальность цен уточняйте у менеджера.")
-    c.setFillColor(GOLD); c.setFont("FS", 16); c.drawCentredString(W / 2, 120, "ASORTI")
-    c.showPage(); c.save()
+    photo_back(c)
+    c.save()
     # expected photo names
     with open(os.path.join(PHOTO_DIR, "_expected.txt"), "w", encoding="utf-8") as f:
         f.write("# Положите фото (белый фон) под этими именами: <имя>.png / .jpg\n")
