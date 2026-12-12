@@ -625,6 +625,171 @@ def row_h(row):
     return max(IMG_H + HEAD_H + 22 + len(rows) * ROW_H + 12 + rdh for _, _, rows, _ in row) + 12, rdh
 
 
+# ---------------------------------------------------------------- атмосферные страницы
+_IMG = {}
+
+
+def prod_img(sl):
+    """Вырезанное фото товара (только PNG с прозрачным/белым фоном) или None."""
+    if sl not in _IMG:
+        pth = os.path.join(PHOTO_DIR, sl + ".png")
+        _IMG[sl] = cutout(pth) if os.path.exists(pth) else None
+    return _IMG[sl]
+
+
+def put(c, sl, cx, y, h, flip=False, max_w=None):
+    """Ставит товар: центр по x, низ на y, высота h. Возвращает (ширина, верх)."""
+    im = prod_img(sl)
+    if im is None: return 0, y
+    if flip: im = im.transpose(Image.FLIP_LEFT_RIGHT)
+    w = im.width * h / im.height
+    if max_w and w > max_w: h = h * max_w / w; w = max_w
+    c.saveState(); c.setFillColor(Color(0, 0, 0, .18)); c.ellipse(cx - w * .45, y - 4, cx + w * .45, y + 4, stroke=0, fill=1); c.restoreState()
+    c.drawImage(ImageReader(im), cx - w / 2, y, w, h, mask="auto")
+    return w, y + h
+
+
+def antlers(c, cx, top, s):
+    c.saveState(); c.setStrokeColor(HexColor("#7a4a26")); c.setLineCap(1)
+    for d in (-1, 1):
+        c.setLineWidth(s * .09)
+        p = c.beginPath(); bx = cx + d * s * .18; p.moveTo(bx, top - s * .05)
+        p.curveTo(bx + d * s * .05, top + s * .45, bx + d * s * .35, top + s * .6, bx + d * s * .55, top + s * .95)
+        c.drawPath(p, stroke=1, fill=0)
+        c.setLineWidth(s * .07)
+        for t, ln in ((.35, .35), (.6, .3), (.8, .22)):
+            x0 = bx + d * s * (.05 + .45 * t); y0 = top + s * .7 * t
+            c.line(x0, y0, x0 - d * s * .05, y0 + s * ln)
+    c.restoreState()
+
+
+def reindeer(c, sl, cx, y, h, nose=False):
+    w, top = put(c, sl, cx, y, h)
+    if not w: return None
+    antlers(c, cx, top - 2, min(w, 60))
+    # упряжь: красный ремень с бубенцом
+    by = y + h * .38
+    c.setFillColor(RED); c.roundRect(cx - w * .55, by - 4, w * 1.1, 8, 3, stroke=0, fill=1)
+    c.setFillColor(GOLD); c.circle(cx, by - 7, 4.5, stroke=0, fill=1)
+    c.setFillColor(HexColor("#7a5a10")); c.circle(cx, by - 8.5, 1.2, stroke=0, fill=1)
+    if nose:
+        c.setFillColor(Color(1, .1, .1, .25)); c.circle(cx - w * .5, top - h * .18, 11, stroke=0, fill=1)
+        c.setFillColor(HexColor("#ff2a2a")); c.circle(cx - w * .5, top - h * .18, 6, stroke=0, fill=1)
+        c.setFillColor(Color(1, 1, 1, .7)); c.circle(cx - w * .5 - 2, top - h * .18 + 2, 1.6, stroke=0, fill=1)
+    return (cx + w * .55, by)
+
+
+def sleigh(c, x, y, w):
+    h = w * .42
+    c.saveState()
+    c.setStrokeColor(GOLD); c.setLineWidth(4); c.setLineCap(1)       # полозья
+    p = c.beginPath(); p.moveTo(x - w * .12, y + h * .12); p.curveTo(x - w * .2, y - 6, x - w * .02, y - 6, x + w * .1, y)
+    p.lineTo(x + w * 1.02, y); p.curveTo(x + w * 1.12, y + 2, x + w * 1.1, y + h * .18, x + w * 1.02, y + h * .2)
+    c.drawPath(p, stroke=1, fill=0)
+    for k in (.25, .75): c.line(x + w * k, y, x + w * k, y + h * .22)
+    c.setFillColor(RED); c.setStrokeColor(RED2); c.setLineWidth(1.5)       # кузов
+    p = c.beginPath(); p.moveTo(x, y + h * .22); p.lineTo(x + w, y + h * .22); p.curveTo(x + w * 1.08, y + h * .6, x + w * 1.05, y + h, x + w * .92, y + h * 1.1)
+    p.lineTo(x + w * .78, y + h * .62); p.lineTo(x + w * .1, y + h * .62); p.curveTo(x - w * .04, y + h * .7, x - w * .1, y + h * .5, x, y + h * .22); p.close()
+    c.drawPath(p, stroke=1, fill=1)
+    c.setStrokeColor(GOLD); c.setLineWidth(2)
+    p = c.beginPath(); p.moveTo(x + w * .06, y + h * .3); p.curveTo(x + w * .4, y + h * .42, x + w * .6, y + h * .26, x + w * .95, y + h * .36)
+    c.drawPath(p, stroke=1, fill=0)
+    c.restoreState()
+    return y + h * .62
+
+
+def snow_ground(c, y, col=white):
+    c.setFillColor(col); p = c.beginPath(); p.moveTo(0, 0); p.lineTo(0, y)
+    for i in range(0, 41): p.lineTo(W * i / 40, y + 10 * math.sin(i * .5) + 6 * math.sin(i * 1.7))
+    p.lineTo(W, 0); p.close(); c.drawPath(p, stroke=0, fill=1)
+
+
+def scene_title(c, title, sub, y, dark=True):
+    c.setFillColor(GOLD if dark else RED); c.setFont("FS", 30); c.drawCentredString(W / 2, y, title)
+    c.setFillColor(GOLD2 if dark else GREEN); c.setFont("F", 12.5); c.drawCentredString(W / 2, y - 24, sub)
+
+
+def scene_sleigh(c, n):
+    """Упряжка: товары-олени тащат сани, в санях «Дед Мороз» из ведра и мешок подарков."""
+    c.setFillColor(HexColor("#0b2a40")); c.rect(0, 0, W, H, stroke=0, fill=1)
+    for i in range(8):
+        c.setFillColor(Color(.07 + i * .012, .2 + i * .02, .3 + i * .015, 1)); c.rect(0, H * (1 - (i + 1) / 8 * .6), W, H * .6 / 8 + 1, stroke=0, fill=1)
+    c.setFillColor(HexColor("#fff4c9")); c.circle(W - 95, H - 245, 40, stroke=0, fill=1)
+    c.setFillColor(Color(1, 1, 1, .08)); c.circle(W - 95, H - 245, 62, stroke=0, fill=1)
+    rnd = random.Random(5)
+    for _ in range(70): star(c, rnd.uniform(20, W - 20), rnd.uniform(H * .45, H - 20), rnd.uniform(1, 3), Color(1, 1, .9, rnd.uniform(.5, 1)), 4, .4)
+    snow_layer(c, 61, 60, alpha=.7, avoid=[(60, H - 150, W - 60, H - 60)])
+    lights(c, H - 6, amp=6, n=26, seed=4)
+    scene_title(c, "Новогодняя упряжка", "Чистота мчится к вам на праздники!", H - 95)
+    # холмы, ёлки, земля
+    c.setFillColor(HexColor("#d9e9f2")); p = c.beginPath(); p.moveTo(0, 300); p.curveTo(W * .3, 380, W * .6, 300, W, 360); p.lineTo(W, 0); p.lineTo(0, 0); p.close(); c.drawPath(p, stroke=0, fill=1)
+    for tx, th in ((40, 120), (90, 90), (W - 60, 130), (W - 120, 95)): tree(c, tx, 330 if tx < W / 2 else 345, th, th * .72, int(tx))
+    snow_ground(c, 250)
+    # сани с Дедом Морозом-ведром
+    sx, sw, gy = 318, 215, 165
+    seat = sleigh(c, sx, gy, sw)
+    put(c, "ariel_poroshok", sx + sw * .8, seat - 12, 82, max_w=70)   # подарки сзади
+    bw, btop = put(c, "tide_vedro", sx + sw * .4, seat - 14, 100)       # «Дед Мороз»
+    if bw:
+        santa_hat(c, sx + sw * .4 - 4, btop - 8, bw * .9, tilt=-12)
+    sleigh(c, sx, gy, sw)   # передний борт поверх
+    for gx, gw2, col in ((sx + sw * .58, 26, GOLD), (sx + sw * .12, 22, HexColor("#2f6fb5"))):
+        c.setFillColor(col); c.rect(gx, seat - 6, gw2, gw2 * .8, stroke=0, fill=1); bow(c, gx + gw2 / 2, seat - 6 + gw2 * .8 + 2, 6, RED)
+    # олени-товары
+    deer = [("fairy_sredstvo_dlya_mytya_posudy", 48, True), ("domestos_chistyaschiy_gel", 135, False), ("ariel_gel", 228, False)]
+    pts = []
+    for i, (sl, dx, nose) in enumerate(deer):
+        r = reindeer(c, sl, dx + 20, gy + 8 + (i % 2) * 6, 125, nose)
+        if r: pts.append(r)
+    c.setStrokeColor(GOLD); c.setLineWidth(1.6)
+    for (hx, hy) in pts: c.line(hx, hy, sx - 4, gy + 40)
+    # подпись
+    c.setFillColor(GREEN); c.setFont("FB", 12.5)
+    c.drawCentredString(W / 2, 85, "Fairy, Domestos и Ariel уже везут подарки — а Tide за главного!")
+    c.setFillColor(INK); c.setFont("F", 10.5)
+    c.drawCentredString(W / 2, 66, "Всё для праздничной уборки — в одном каталоге Asorti")
+    footer(c, n); c.showPage()
+
+
+def scene_tree(c, n):
+    """Ёлка, собранная из шампуней, подарки-порошки под ней."""
+    bg(c); snow_layer(c, 77, 50, col=HexColor("#cfe0d8"), alpha=.9, avoid=[(60, H - 140, W - 60, H - 50)])
+    lights(c, H - 6, amp=6, n=26, seed=6)
+    scene_title(c, "Ёлка чистоты", "Собрали из любимых шампуней — а под ней подарки для всей семьи", H - 90, dark=False)
+    rows = [["head_shoulders_shampun", "palmolive_shampun", "clear_shampun", "garnier_fructis_shampun", "pantene_pro_v_shampun"],
+            ["dove_shampun", "l_oreal_elseve_shampun", "waschingo_shampun", "kerasys_shampun"],
+            ["vernel_konditsionery", "palmolive_shampun", "garnier_fructis_shampun"],
+            ["clear_shampun", "dove_shampun"],
+            ["pantene_pro_v_shampun"]]
+    base = 250; bh = 90; step = 82; slot = 72
+    tops = []
+    for ri, row in enumerate(rows):
+        y = base + ri * step; x0 = W / 2 - (len(row) - 1) * slot / 2
+        for k, sl in enumerate(row):
+            _, t = put(c, sl, x0 + k * slot, y, bh - ri * 4, max_w=slot - 6); tops.append(t)
+        # гирлянда по ряду
+        c.setStrokeColor(GOLD); c.setLineWidth(1.4)
+        p = c.beginPath(); xa = x0 - slot * .45; xb = x0 + (len(row) - 1) * slot + slot * .45; p.moveTo(xa, y + 40)
+        p.curveTo(xa + (xb - xa) * .3, y + 22, xa + (xb - xa) * .7, y + 22, xb, y + 40); c.drawPath(p, stroke=1, fill=0)
+        for j in range(len(row) * 2 + 1):
+            t = j / (len(row) * 2); bx = xa + (xb - xa) * t; byy = y + 40 - 18 * 4 * t * (1 - t) * .75
+            c.setFillColor([RED, GOLD, HexColor("#3b8ee0"), HexColor("#2fa36b")][j % 4]); c.circle(bx, byy - 3, 3.4, stroke=0, fill=1)
+    top = max(tops)
+    star(c, W / 2, top + 26, 26, GOLD, 5, .45); star(c, W / 2, top + 26, 13, GOLD2, 5, .45)
+    # подарки — порошки и вёдра
+    c.setFillColor(white); c.ellipse(60, 120, W - 60, 230, stroke=0, fill=1)
+    gifts = [("ariel_vedro", 120, 78), ("persil_poroshok", 205, 92), ("lenor_poroshok", W - 205, 92), ("yumos_poroshok", W - 120, 78)]
+    for sl, gx, gh in gifts:
+        put(c, sl, gx, 140, gh, max_w=90)
+    for gx, gw2, col, rb in ((W / 2 - 60, 40, RED, GOLD), (W / 2 + 22, 46, HexColor("#2f6fb5"), GOLD2)):
+        c.setFillColor(col); c.rect(gx, 140, gw2, gw2 * .8, stroke=0, fill=1)
+        c.setFillColor(rb); c.rect(gx + gw2 / 2 - 3, 140, 6, gw2 * .8, stroke=0, fill=1); c.rect(gx, 140 + gw2 * .4 - 3, gw2, 6, stroke=0, fill=1)
+        bow(c, gx + gw2 / 2, 140 + gw2 * .8 + 2, 7, rb)
+    c.setFillColor(GREEN); c.setFont("FB", 12.5); c.drawCentredString(W / 2, 95, "Подарите близким чистоту и уют в новом году!")
+    c.setFillColor(INK); c.setFont("F", 10.5); c.drawCentredString(W / 2, 76, "Шампуни, порошки и кондиционеры — заказывайте у менеджера Asorti")
+    footer(c, n); c.showPage()
+
+
 def build():
     c = canvas.Canvas(OUT_PDF, pagesize=A4)
     c.setTitle("Asorti — Новогодний каталог"); c.setAuthor("Asorti"); c.setSubject("Бытовая химия — каталог товаров")
@@ -661,7 +826,8 @@ def build():
                 page["items"].append(("card", col, colh[0], b, t, rows, rh - 12, rdh))
             colh = [colh[0] + rh] * 2
     cover(c)
-    n = 2; idx = 0
+    scene_sleigh(c, 2)
+    n = 3; idx = 0
     titles = list(cats.keys())
     for pg in pages:
         cat = pg["cat"]; si = titles.index(cat)
@@ -676,6 +842,7 @@ def build():
             x = MARGIN + col * (COL_W + GAP); ytop = TOP - off - 6
             draw_card(c, x, ytop, b, t, rows, idx, rh, rdh); idx += 1
         c.showPage(); n += 1
+    scene_tree(c, n); n += 1
     # back page
     bg(c, True); snow_layer(c, 99, 160, alpha=.85, avoid=[(70, 110, W - 70, 285), (W / 2 - 120, 300, W / 2 + 120, 560)]); lights(c, H - 22, amp=12, n=24, seed=9)
     c.setStrokeColor(GOLD); c.setLineWidth(2.2); c.roundRect(24, 24, W - 48, H - 48, 14, stroke=1, fill=0)
