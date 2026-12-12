@@ -6,7 +6,6 @@ persil_vedro	Persil — Ведро
 tide_poroshok	Tide — Порошок
 tide_vedro	Tide — Ведро
 mif_poroshok	Mif — Порошок
-perwoll_vedro	Perwoll — Ведро
 yumos_poroshok	Yumoş — Порошок
 lenor_poroshok	Lenor — Порошок
 yumos_konditsionery	Yumoş — Кондиционеры
