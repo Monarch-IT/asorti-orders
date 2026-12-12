@@ -1,0 +1,575 @@
+#!/usr/bin/env python3
+"""
+Новогодний PDF-каталог Asorti из products.json.
+
+Запуск:   python3 scripts/make_catalog.py
+Результат: catalog/Asorti_Novogodniy_Katalog.pdf
+
+Фото товаров (необязательно): положите файл в catalog/photos/<slug>.png|jpg
+(slug печатается в catalog/photos/_expected.txt). Белый фон вырезается
+автоматически, товар получает тень и новогодний колпак. Если фото нет —
+рисуется векторная иллюстрация упаковки.
+"""
+import json, math, os, random, re, sys
+from collections import OrderedDict
+
+from PIL import Image, ImageDraw, ImageFilter
+from reportlab.lib.colors import HexColor, Color, white
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.utils import ImageReader
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.pdfgen import canvas
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OUT_DIR = os.path.join(ROOT, "catalog")
+PHOTO_DIR = os.path.join(OUT_DIR, "photos")
+OUT_PDF = os.path.join(OUT_DIR, "Asorti_Novogodniy_Katalog.pdf")
+os.makedirs(PHOTO_DIR, exist_ok=True)
+
+pdfmetrics.registerFont(TTFont("F", os.path.join(ROOT, "fonts/DejaVuSans.ttf")))
+pdfmetrics.registerFont(TTFont("FB", os.path.join(ROOT, "fonts/DejaVuSansCondensed-Bold.ttf")))
+pdfmetrics.registerFont(TTFont("FS", "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf"))
+
+W, H = A4
+GREEN = HexColor("#0E3B2C"); GREEN2 = HexColor("#165a43")
+RED = HexColor("#B3202A"); RED2 = HexColor("#8e1520")
+GOLD = HexColor("#D9B04A"); GOLD2 = HexColor("#F3DA8C")
+CREAM = HexColor("#FFF8E8"); INK = HexColor("#1d2b25")
+
+# ---------------------------------------------------------------- data
+products = json.load(open(os.path.join(ROOT, "products.json"), encoding="utf-8"))
+CAT_ORDER = ["СТИРАЛЬНЫЕ ПОРОШКИ", "ГЕЛИ ДЛЯ СТИРКИ", "КАПСУЛЫ ДЛЯ СТИРКИ",
+             "ЧИСТЯЩИЕ И МОЮЩИЕ СРЕДСТВА", "УХОД ЗА СОБОЙ И КОНДИЦИОНЕРЫ", "КОНДИЦИОНЕРЫ"]
+CAT_TITLE = {"УХОД ЗА СОБОЙ И КОНДИЦИОНЕРЫ": "ШАМПУНИ И УХОД ЗА СОБОЙ"}
+CAT_BLURB = {
+    "СТИРАЛЬНЫЕ ПОРОШКИ": "Порошки и вёдра для идеальной чистоты",
+    "ГЕЛИ ДЛЯ СТИРКИ": "Жидкие средства для бережной стирки",
+    "КАПСУЛЫ ДЛЯ СТИРКИ": "Удобно, чисто, без лишних движений",
+    "ЧИСТЯЩИЕ И МОЮЩИЕ СРЕДСТВА": "Блеск дома к празднику",
+    "УХОД ЗА СОБОЙ И КОНДИЦИОНЕРЫ": "Шампуни для всей семьи",
+    "КОНДИЦИОНЕРЫ": "Мягкость и аромат белья",
+}
+MERGE = {"КАПСУЛЫ ДЛЯ СТИРКИ": "ГЕЛИ ДЛЯ СТИРКИ", "КОНДИЦИОНЕРЫ": "УХОД ЗА СОБОЙ И КОНДИЦИОНЕРЫ"}
+CAT_TITLE.update({"ГЕЛИ ДЛЯ СТИРКИ": "ГЕЛИ И КАПСУЛЫ ДЛЯ СТИРКИ", "УХОД ЗА СОБОЙ И КОНДИЦИОНЕРЫ": "ШАМПУНИ, УХОД И КОНДИЦИОНЕРЫ"})
+CAT_BLURB.update({"ГЕЛИ ДЛЯ СТИРКИ": "Жидкие средства и капсулы для бережной стирки",
+                  "УХОД ЗА СОБОЙ И КОНДИЦИОНЕРЫ": "Шампуни для всей семьи и кондиционеры для белья"})
+cats = OrderedDict((k, OrderedDict()) for k in CAT_ORDER if k not in MERGE)
+for p in products:
+    cats.setdefault(MERGE.get(p["category"], p["category"]), OrderedDict()).setdefault((p["brand"], p["type"]), []).append(p)
+# merge small «КОНДИЦИОНЕРЫ» into the care section visually: keep separate but same page flow
+for k in list(cats):
+    for g in cats[k].values():
+        g.sort(key=lambda p: p["price"])
+
+
+def slug(brand, typ):
+    s = f"{brand}_{typ}".lower()
+    tr = dict(zip("абвгдеёжзийклмнопрстуфхцчшщъыьэюя",
+                  ["a","b","v","g","d","e","e","zh","z","i","y","k","l","m","n","o","p","r","s","t","u","f","h","ts","ch","sh","sch","","y","","e","yu","ya"]))
+    s = "".join(tr.get(ch, ch) for ch in s)
+    s = s.replace("ş", "s").replace("é", "e").replace("ö", "o")
+    return re.sub(r"[^a-z0-9]+", "_", s).strip("_")
+
+
+def fmt(n):
+    return f"{n:,}".replace(",", " ")
+
+
+# ---------------------------------------------------------------- brand colours
+BRAND = {
+    "ariel": ("#1E78C8", "#ffffff"), "persil": ("#0B3C8C", "#ffffff"), "tide": ("#F26A1B", "#ffffff"),
+    "mif": ("#2BA84A", "#ffffff"), "perwoll": ("#7B3FA0", "#ffffff"), "yumoş": ("#E0569A", "#ffffff"),
+    "lenor": ("#2AA7C9", "#ffffff"), "domestos": ("#1E9E5A", "#ffffff"), "fairy": ("#3BB44A", "#ffffff"),
+    "comet": ("#E0392B", "#ffffff"), "clear": ("#0E6BB4", "#ffffff"), "head & shoulders": ("#2A7FD0", "#ffffff"),
+    "palmolive": ("#1C8E5B", "#ffffff"), "pantene pro-v": ("#E8A317", "#1d2b25"), "dove": ("#8FB8DE", "#1d2b25"),
+    "garnier fructis": ("#7CB82F", "#ffffff"), "l'oréal elseve": ("#9C27B0", "#ffffff"),
+    "kerasys": ("#C2185B", "#ffffff"), "grass": ("#2E9E4F", "#ffffff"), "grass azelit": ("#D84315", "#ffffff"),
+    "vernel": ("#4FA3E0", "#ffffff"), "waschingo": ("#00A3A3", "#ffffff"),
+}
+
+
+def brand_cols(b):
+    k = b.lower()
+    for key, v in BRAND.items():
+        if k.startswith(key):
+            return HexColor(v[0]), HexColor(v[1])
+    r = random.Random(b)
+    pal = ["#1565C0", "#2E7D32", "#C62828", "#6A1B9A", "#00838F", "#EF6C00", "#AD1457"]
+    return HexColor(r.choice(pal)), white
+
+
+def kind_of(brand, typ, rows):
+    t = typ.lower(); allv = " ".join(r["volume"] + " " + r["note"] for r in rows).lower()
+    if "капсул" in t: return "tub"
+    if "ведро" in t: return "bucket"
+    if "порошок" in t and "чист" not in t: return "bag"
+    if "чистящий порошок" in t or "чистящее средство" in t and "г" in allv and "мл" not in allv: return "can"
+    if "гель" in t and "чист" not in t and "унитаз" not in t: return "jug"
+    if "кондиционер" in t: return "jug"
+    if "шампунь" in t: return "shampoo"
+    if "посуд" in t: return "dish"
+    return "bottle"
+
+
+# ---------------------------------------------------------------- drawing helpers
+def snowflake(c, x, y, r, a=0.0, lw=0.8):
+    c.saveState(); c.translate(x, y); c.rotate(a); c.setLineWidth(lw)
+    for i in range(6):
+        c.saveState(); c.rotate(i * 60)
+        c.line(0, 0, 0, r)
+        for t in (0.45, 0.72):
+            c.line(0, r * t, r * 0.22, r * (t + 0.18)); c.line(0, r * t, -r * 0.22, r * (t + 0.18))
+        c.restoreState()
+    c.restoreState()
+
+
+def snow_layer(c, seed, n=70, col=white, alpha=0.8, area=(0, 0, W, H), big=True):
+    rnd = random.Random(seed); c.saveState(); c.setFillAlpha(alpha); c.setStrokeAlpha(alpha)
+    c.setFillColor(col); c.setStrokeColor(col)
+    x0, y0, x1, y1 = area
+    for _ in range(n):
+        x = rnd.uniform(x0, x1); y = rnd.uniform(y0, y1); r = rnd.choice([1, 1.3, 1.8, 2.4])
+        if big and rnd.random() < 0.12:
+            snowflake(c, x, y, rnd.uniform(6, 12), rnd.uniform(0, 60))
+        else:
+            c.circle(x, y, r, stroke=0, fill=1)
+    c.restoreState()
+
+
+def star(c, x, y, r, col, pts=5, inner=0.45, a=90):
+    p = c.beginPath()
+    for i in range(pts * 2):
+        rr = r if i % 2 == 0 else r * inner
+        ang = math.radians(a + i * 180 / pts)
+        px, py = x + rr * math.cos(ang), y + rr * math.sin(ang)
+        (p.moveTo if i == 0 else p.lineTo)(px, py)
+    p.close(); c.setFillColor(col); c.drawPath(p, stroke=0, fill=1)
+
+
+def lights(c, y0, amp=10, n=22, seed=3, x0=0, x1=None, drop=True):
+    x1 = x1 or W
+    cols = [RED, GOLD, HexColor("#2fa36b"), HexColor("#3b8ee0"), HexColor("#f08a24")]
+    pts = []
+    for i in range(n + 1):
+        x = x0 + (x1 - x0) * i / n
+        y = y0 - amp * math.sin(i / n * math.pi * 6) * 0.5 - (amp if i % 2 else 0) * 0.0
+        pts.append((x, y - amp * abs(math.sin(i * math.pi / 1.0)) * 0.0))
+    # wire (sagging arcs)
+    c.saveState(); c.setStrokeColor(HexColor("#1f2d27")); c.setLineWidth(1.1)
+    p = c.beginPath(); p.moveTo(x0, y0)
+    seg = (x1 - x0) / 6
+    for k in range(6):
+        sx = x0 + k * seg
+        p.curveTo(sx + seg * .25, y0 - amp * 1.6, sx + seg * .75, y0 - amp * 1.6, sx + seg, y0)
+    c.drawPath(p, stroke=1, fill=0); c.restoreState()
+    for i in range(n + 1):
+        x = x0 + (x1 - x0) * i / n
+        k = int(min(5, (x - x0) / seg)); t = ((x - x0) - k * seg) / seg
+        sag = 3 * t * (1 - t) ** 2 * 1.6 * amp * 0 + amp * 1.6 * 3 * t * (1 - t) * 0.5 * 1.33
+        y = y0 - sag
+        col = cols[i % len(cols)]
+        c.saveState(); c.setFillColor(Color(col.red, col.green, col.blue, 0.18)); c.circle(x, y - 8, 9, stroke=0, fill=1)
+        c.setFillColor(HexColor("#2a3a33")); c.rect(x - 1.8, y - 3.2, 3.6, 3.6, stroke=0, fill=1)
+        c.setFillColor(col); c.ellipse(x - 4, y - 14, x + 4, y - 2.5, stroke=0, fill=1)
+        c.setFillColor(Color(1, 1, 1, .55)); c.circle(x - 1.4, y - 6, 1.1, stroke=0, fill=1)
+        c.restoreState()
+
+
+def tree(c, cx, base, h, w, seed=1):
+    rnd = random.Random(seed)
+    c.setFillColor(HexColor("#5a3a22")); c.rect(cx - w * .06, base - h * .06, w * .12, h * .08, stroke=0, fill=1)
+    layers = 4
+    for i in range(layers):
+        lw = w * (1 - i * 0.2); ly = base + h * (0.04 + i * 0.22); lh = h * 0.34
+        c.setFillColor(HexColor(["#1c7a52", "#17694a", "#125a3f", "#0e4a34"][i]))
+        p = c.beginPath(); p.moveTo(cx, ly + lh); p.lineTo(cx - lw / 2, ly); p.lineTo(cx + lw / 2, ly); p.close()
+        c.drawPath(p, stroke=0, fill=1)
+        c.setFillColor(Color(1, 1, 1, .9))   # snow on branches
+        p = c.beginPath(); p.moveTo(cx - lw / 2, ly); p.curveTo(cx - lw * .3, ly + 5, cx - lw * .15, ly - 3, cx, ly + 3)
+        p.curveTo(cx + lw * .15, ly - 3, cx + lw * .3, ly + 5, cx + lw / 2, ly); p.lineTo(cx + lw / 2, ly - 3); p.lineTo(cx - lw / 2, ly - 3); p.close()
+        c.drawPath(p, stroke=0, fill=1)
+        for _ in range(4 + i):
+            t = rnd.uniform(0.15, .85); s = rnd.uniform(-.38, .38) * (1 - t * .8)
+            bx = cx + s * lw; by = ly + lh * t * .8 + 6
+            c.setFillColor(rnd.choice([RED, GOLD, HexColor("#4aa3ff"), white])); c.circle(bx, by, 3.3, stroke=0, fill=1)
+    star(c, cx, base + h * 0.98, w * .09, GOLD2, inner=.42)
+
+
+def santa_hat(c, x, y, w, tilt=-8):
+    """Колпак Деда Мороза; (x,y) — центр основания."""
+    c.saveState(); c.translate(x, y); c.rotate(tilt)
+    c.setFillColor(RED)
+    p = c.beginPath(); p.moveTo(-w / 2, 0); p.curveTo(-w * .45, w * .55, -w * .05, w * .85, w * .35, w * .6)
+    p.curveTo(w * .5, w * .45, w * .5, w * .15, w / 2, 0); p.close(); c.drawPath(p, stroke=0, fill=1)
+    c.setFillColor(RED2)
+    p = c.beginPath(); p.moveTo(w * .2, w * .05); p.curveTo(w * .35, w * .3, w * .38, w * .5, w * .35, w * .6)
+    p.curveTo(w * .5, w * .45, w * .5, w * .15, w / 2, 0); p.close(); c.drawPath(p, stroke=0, fill=1)
+    c.setFillColor(white); c.roundRect(-w * .56, -w * .1, w * 1.12, w * .2, w * .1, stroke=0, fill=1)
+    c.setFillColor(HexColor("#e9eef2")); c.roundRect(-w * .56, -w * .1, w * 1.12, w * .07, w * .035, stroke=0, fill=1)
+    c.circle(w * .37, w * .62, w * .12, stroke=0, fill=0)
+    c.setFillColor(white); c.circle(w * .37, w * .62, w * .12, stroke=0, fill=1)
+    c.restoreState()
+
+
+def bow(c, x, y, s, col=RED):
+    c.saveState(); c.translate(x, y); c.setFillColor(col)
+    for sgn in (-1, 1):
+        p = c.beginPath(); p.moveTo(0, 0); p.curveTo(sgn * s * 1.1, s * .9, sgn * s * 1.3, -s * .6, 0, 0); c.drawPath(p, stroke=0, fill=1)
+    c.setFillColor(RED2); c.circle(0, 0, s * .22, stroke=0, fill=1); c.restoreState()
+
+
+def holly(c, x, y, s):
+    c.saveState(); c.translate(x, y)
+    c.setFillColor(HexColor("#1f8a4f"))
+    for a in (-35, 35):
+        c.saveState(); c.rotate(a); c.ellipse(0, -s * .22, s, s * .22, stroke=0, fill=1); c.restoreState()
+    c.setFillColor(RED)
+    for dx, dy in ((0, 0), (s * .3, -s * .2), (-s * .1, -s * .3)):
+        c.circle(dx, dy, s * .17, stroke=0, fill=1)
+    c.restoreState()
+
+
+def label(c, x, y, w, h, brand, col, txtcol, size=None):
+    c.setFillColor(col); c.roundRect(x, y, w, h, 3, stroke=0, fill=1)
+    c.setFillColor(Color(1, 1, 1, .16)); c.rect(x, y + h * .5, w, h * .5, stroke=0, fill=1)
+    txt = brand.split("(")[0].strip().upper()
+    fs = size or min(h * .5, 15)
+    while pdfmetrics.stringWidth(txt, "FB", fs) > w - 8 and fs > 5: fs -= .5
+    c.setFillColor(txtcol); c.setFont("FB", fs); c.drawCentredString(x + w / 2, y + h / 2 - fs * .33, txt)
+
+
+def shadow(c, cx, y, w):
+    c.saveState()
+    for i, a in enumerate((.05, .07, .09)):
+        c.setFillColor(Color(0, 0, 0, a)); c.ellipse(cx - w / 2 + i * w * .05, y - 4 + i, cx + w / 2 - i * w * .05, y + 5 - i, stroke=0, fill=1)
+    c.restoreState()
+
+
+def draw_vector(c, kind, cx, y, h, brand, rows):
+    """Рисуем упаковку в центре cx, от низа y, высотой h."""
+    col, tcol = brand_cols(brand)
+    dark = Color(col.red * .7, col.green * .7, col.blue * .7)
+    shadow(c, cx, y, h * .9)
+    if kind == "bag":
+        w = h * .72; x = cx - w / 2
+        c.setFillColor(col); c.roundRect(x, y, w, h * .92, 7, stroke=0, fill=1)
+        c.setFillColor(dark); c.rect(x, y + h * .92 - 6, w, 6, stroke=0, fill=1)
+        for i in range(8): c.setFillColor(Color(1, 1, 1, .5)); c.rect(x + 4 + i * (w - 8) / 8, y + h * .92 - 6, 2, 6, stroke=0, fill=1)
+        c.setFillColor(Color(1, 1, 1, .12)); c.rect(x + w * .08, y + 4, w * .14, h * .8, stroke=0, fill=1)
+        label(c, x + 5, y + h * .5, w - 10, h * .22, brand, white, col)
+        c.setFillColor(white); c.circle(cx, y + h * .3, h * .1, stroke=0, fill=1)
+        c.setFillColor(col); star(c, cx, y + h * .3, h * .07, col, 6, .5)
+        return y + h * .92, cx - w * .12
+    if kind == "bucket":
+        w = h * .9; x = cx - w / 2; bh = h * .8
+        c.setStrokeColor(HexColor("#888")); c.setLineWidth(1.6); c.setFillAlpha(0)
+        c.arc(x + w * .05, y + bh - 12, x + w * .95, y + bh + h * .22, 0, 180)
+        c.setFillColor(col)
+        p = c.beginPath(); p.moveTo(x, y + bh); p.lineTo(x + w * .08, y); p.lineTo(x + w * .92, y); p.lineTo(x + w, y + bh); p.close()
+        c.drawPath(p, stroke=0, fill=1)
+        c.setFillColor(dark); c.roundRect(x - 2, y + bh - 8, w + 4, 11, 3, stroke=0, fill=1)
+        label(c, x + w * .12, y + bh * .35, w * .76, bh * .3, brand, white, col)
+        return y + bh + 3, cx - w * .2
+    if kind == "tub":
+        w = h * .85; x = cx - w / 2; bh = h * .8
+        c.setFillColor(col); c.roundRect(x, y, w, bh, 8, stroke=0, fill=1)
+        c.setFillColor(white); c.roundRect(x - 2, y + bh - 2, w + 4, h * .14, 5, stroke=0, fill=1)
+        c.setFillColor(Color(0, 0, 0, .06)); c.rect(x - 2, y + bh - 2, w + 4, 4, stroke=0, fill=1)
+        label(c, x + 6, y + bh * .38, w - 12, bh * .28, brand, white, col)
+        for i, cc in enumerate(["#ff8fb1", "#7ec8ff", "#ffe27a"]):
+            c.setFillColor(HexColor(cc)); c.circle(x + w * (.28 + i * .22), y + bh * .22, 6, stroke=0, fill=1)
+        return y + bh + h * .12, cx - w * .2
+    if kind == "can":
+        w = h * .62; x = cx - w / 2; bh = h * .85
+        c.setFillColor(col); c.roundRect(x, y, w, bh, 5, stroke=0, fill=1)
+        c.setFillColor(HexColor("#d8dde2")); c.roundRect(x + 2, y + bh - 2, w - 4, h * .1, 3, stroke=0, fill=1)
+        c.setFillColor(white); c.circle(cx + w * .12, y + bh + h * .05, 2, stroke=0, fill=1)
+        label(c, x + 3, y + bh * .38, w - 6, bh * .3, brand, white, col)
+        c.setFillColor(Color(1, 1, 1, .14)); c.rect(x + 4, y + 4, w * .13, bh - 10, stroke=0, fill=1)
+        return y + bh + h * .1, cx - w * .1
+    # bottles
+    if kind in ("jug",):
+        w = h * .62; x = cx - w / 2; bh = h * .8
+        c.setFillColor(col)
+        p = c.beginPath(); p.moveTo(x + w * .12, y); p.lineTo(x + w * .88, y); p.curveTo(x + w * 1.02, y, x + w * 1.02, y + bh * .9, x + w * .84, y + bh)
+        p.lineTo(x + w * .16, y + bh); p.curveTo(x - w * .02, y + bh * .9, x - w * .02, y, x + w * .12, y); p.close()
+        c.drawPath(p, stroke=0, fill=1)
+        c.setFillColor(white); c.roundRect(cx - w * .2, y + bh, w * .4, h * .12, 3, stroke=0, fill=1)
+        c.setFillColor(dark); c.roundRect(cx - w * .25, y + bh + h * .08, w * .5, h * .08, 3, stroke=0, fill=1)
+        c.setStrokeColor(dark); c.setLineWidth(3); c.line(x + w * .02, y + bh * .62, x + w * .02, y + bh * .8)
+        label(c, x + w * .1, y + bh * .3, w * .8, bh * .34, brand, white, col)
+        c.setFillColor(Color(1, 1, 1, .15)); c.rect(x + w * .08, y + 5, w * .1, bh * .8, stroke=0, fill=1)
+        return y + bh + h * .16, cx - w * .15
+    if kind == "shampoo":
+        w = h * .46; x = cx - w / 2; bh = h * .86
+        c.setFillColor(col)
+        p = c.beginPath(); p.moveTo(x, y + 6); p.curveTo(x, y - 1, x + w, y - 1, x + w, y + 6); p.lineTo(x + w, y + bh * .78)
+        p.curveTo(x + w, y + bh * .9, x + w * .66, y + bh * .92, x + w * .66, y + bh); p.lineTo(x + w * .34, y + bh)
+        p.curveTo(x + w * .34, y + bh * .92, x, y + bh * .9, x, y + bh * .78); p.close(); c.drawPath(p, stroke=0, fill=1)
+        c.setFillColor(white); c.roundRect(cx - w * .2, y + bh, w * .4, h * .08, 2, stroke=0, fill=1)
+        c.setFillColor(dark); c.roundRect(cx - w * .26, y + bh + h * .05, w * .52, h * .07, 3, stroke=0, fill=1)
+        label(c, x + 3, y + bh * .32, w - 6, bh * .34, brand, white, col, size=8)
+        c.setFillColor(Color(1, 1, 1, .17)); c.rect(x + 4, y + 8, w * .12, bh * .7, stroke=0, fill=1)
+        return y + bh + h * .12, cx - w * .1
+    # generic spray / dish / toilet bottle
+    w = h * .5; x = cx - w / 2; bh = h * .74
+    c.setFillColor(col)
+    p = c.beginPath(); p.moveTo(x + 3, y); p.lineTo(x + w - 3, y); p.lineTo(x + w, y + bh * .62); p.curveTo(x + w, y + bh * .85, x + w * .7, y + bh * .85, x + w * .66, y + bh)
+    p.lineTo(x + w * .34, y + bh); p.curveTo(x + w * .3, y + bh * .85, x, y + bh * .85, x, y + bh * .62); p.close(); c.drawPath(p, stroke=0, fill=1)
+    c.setFillColor(white); c.roundRect(cx - w * .16, y + bh, w * .32, h * .08, 2, stroke=0, fill=1)
+    c.setFillColor(dark); c.roundRect(cx - w * .2, y + bh + h * .06, w * .4, h * .1, 3, stroke=0, fill=1)
+    label(c, x + 3, y + bh * .22, w - 6, bh * .34, brand, white, col, size=8)
+    c.setFillColor(Color(1, 1, 1, .15)); c.rect(x + 4, y + 6, w * .12, bh * .55, stroke=0, fill=1)
+    return y + bh + h * .16, cx - w * .1
+
+
+# ---------------------------------------------------------------- photo pipeline (white bg -> cut-out)
+def cutout(path):
+    im = Image.open(path).convert("RGBA")
+    px = im.load(); w, h = im.size
+    mask = Image.new("L", (w, h), 0); md = mask.load()
+    seen = bytearray(w * h); stack = [(x, 0) for x in range(w)] + [(x, h - 1) for x in range(w)] + [(0, y) for y in range(h)] + [(w - 1, y) for y in range(h)]
+    while stack:
+        x, y = stack.pop()
+        if x < 0 or y < 0 or x >= w or y >= h or seen[y * w + x]: continue
+        seen[y * w + x] = 1; r, g, b, a = px[x, y]
+        if a < 10 or (r > 236 and g > 236 and b > 236):
+            md[x, y] = 255; stack += [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]
+    mask = mask.filter(ImageFilter.GaussianBlur(1.0))
+    alpha = Image.eval(mask, lambda v: 255 - v)
+    im.putalpha(alpha)
+    return im.crop(im.getbbox())
+
+
+def find_photo(sl):
+    for ext in ("png", "jpg", "jpeg", "webp"):
+        p = os.path.join(PHOTO_DIR, f"{sl}.{ext}")
+        if os.path.exists(p): return p
+    return None
+
+
+# ---------------------------------------------------------------- page chrome
+page_no = [0]
+
+
+def bg(c, dark=False):
+    c.setFillColor(GREEN if dark else CREAM); c.rect(0, 0, W, H, stroke=0, fill=1)
+
+
+def footer(c, n):
+    c.saveState(); c.setFillColor(GREEN); c.rect(0, 0, W, 26, stroke=0, fill=1)
+    c.setFillColor(GOLD); c.rect(0, 26, W, 1.6, stroke=0, fill=1)
+    c.setFont("F", 8); c.setFillColor(GOLD2)
+    c.drawString(30, 9, "ASORTI  •  Новогодний каталог 2027")
+    c.drawRightString(W - 30, 9, f"{n}")
+    star(c, W / 2, 13, 5, GOLD, 5, .45)
+    for dx in (-18, 18): star(c, W / 2 + dx, 13, 2.6, GOLD2, 5, .45)
+    c.restoreState()
+
+
+def cover(c):
+    bg(c, True)
+    c.saveState()
+    for i, r in enumerate(range(520, 60, -70)):
+        c.setFillColor(Color(1, 1, 1, .025 + .004 * i)); c.circle(W / 2, H * .46, r, stroke=0, fill=1)
+    c.restoreState()
+    snow_layer(c, 7, 160, alpha=.85)
+    lights(c, H - 22, amp=12, n=24, seed=2)
+    # gold frame
+    c.setStrokeColor(GOLD); c.setLineWidth(2.2); c.roundRect(24, 24, W - 48, H - 48, 14, stroke=1, fill=0)
+    c.setLineWidth(.8); c.roundRect(30, 30, W - 60, H - 60, 11, stroke=1, fill=0)
+    logo = os.path.join(ROOT, "public/logo_transparent.png")
+    c.setFillColor(white); c.circle(W / 2, H - 150, 52, stroke=0, fill=1)
+    c.setStrokeColor(GOLD); c.setLineWidth(2.5); c.circle(W / 2, H - 150, 52, stroke=1, fill=0)
+    c.drawImage(ImageReader(logo), W / 2 - 38, H - 150 - 38, 76, 76, mask="auto", preserveAspectRatio=True)
+    c.setFillColor(GOLD2); c.setFont("FS", 14); c.drawCentredString(W / 2, H - 232, "A S O R T I")
+    c.setFillColor(white); c.setFont("FS", 44); c.drawCentredString(W / 2, H - 290, "НОВОГОДНИЙ")
+    c.setFillColor(GOLD); c.setFont("FS", 56); c.drawCentredString(W / 2, H - 350, "КАТАЛОГ")
+    c.setFillColor(GOLD2); c.setFont("F", 13)
+    c.drawCentredString(W / 2, H - 382, "Бытовая химия  •  Порошки  •  Гели  •  Шампуни")
+    c.setStrokeColor(GOLD); c.setLineWidth(1); c.line(W / 2 - 110, H - 396, W / 2 + 110, H - 396)
+    star(c, W / 2, H - 396, 6, GOLD, 5, .45)
+    tree(c, W / 2, 120, 250, 190)
+    tree(c, W / 2 - 190, 105, 150, 115, 2); tree(c, W / 2 + 190, 105, 150, 115, 3)
+    # gifts
+    for gx, gw, gh, col, rb in ((W / 2 - 95, 54, 40, RED, GOLD), (W / 2 + 45, 62, 46, HexColor("#2f6fb5"), GOLD2), (W / 2 - 25, 40, 30, GOLD, RED)):
+        c.setFillColor(col); c.rect(gx, 62, gw, gh, stroke=0, fill=1)
+        c.setFillColor(rb); c.rect(gx + gw / 2 - 4, 62, 8, gh, stroke=0, fill=1); c.rect(gx, 62 + gh / 2 - 4, gw, 8, stroke=0, fill=1)
+        bow(c, gx + gw / 2, 62 + gh + 3, 9, rb)
+    c.setFillColor(white); c.rect(40, 40, W - 80, 14, stroke=0, fill=1)
+    c.setFillColor(Color(1, 1, 1, .95)); p = c.beginPath(); p.moveTo(40, 54)
+    for i in range(0, 41): x = 40 + (W - 80) * i / 40; p.lineTo(x, 54 + 6 * math.sin(i * .9) + 3)
+    p.lineTo(W - 40, 54); p.close(); c.drawPath(p, stroke=0, fill=1)
+    c.setFillColor(GREEN); c.setFont("FB", 10); c.drawCentredString(W / 2, 44, "С Новым годом! • Yangi yil bilan!")
+    c.showPage()
+
+
+def contents(c, entries):
+    bg(c); footer(c, 2)
+    c.setFillColor(GREEN); c.rect(0, H - 120, W, 120, stroke=0, fill=1)
+    c.setFillColor(GOLD); c.rect(0, H - 122, W, 3, stroke=0, fill=1)
+    snow_layer(c, 11, 50, area=(0, H - 120, W, H), alpha=.7)
+    lights(c, H - 10, amp=8, n=26)
+    c.setFillColor(white); c.setFont("FS", 30); c.drawString(40, H - 78, "Содержание")
+    c.setFillColor(GOLD2); c.setFont("F", 11); c.drawString(42, H - 98, "Наш ассортимент к новогодним праздникам")
+    y = H - 175
+    for i, (title, blurb, pg, cnt, nvar) in enumerate(entries):
+        c.setFillColor(white); c.setStrokeColor(GOLD); c.setLineWidth(1)
+        c.roundRect(40, y - 50, W - 80, 62, 8, stroke=1, fill=1)
+        c.setFillColor(RED if i % 2 == 0 else GREEN); c.circle(75, y - 19, 20, stroke=0, fill=1)
+        c.setFillColor(white); c.setFont("FB", 17); c.drawCentredString(75, y - 25, str(i + 1))
+        c.setFillColor(INK); c.setFont("FB", 14); c.drawString(108, y - 12, title)
+        c.setFillColor(HexColor("#6a756f")); c.setFont("F", 9.5); c.drawString(108, y - 29, f"{blurb}")
+        c.setFont("F", 8.5); c.drawString(108, y - 41, f"{cnt} брендов  •  {nvar} позиций")
+        c.setFillColor(GOLD); c.setFont("FB", 16); c.drawRightString(W - 58, y - 24, f"стр. {pg}")
+        y -= 80
+    tree(c, W - 85, 50, 90, 60, 5); holly(c, 70, 52, 22)
+    c.showPage()
+
+
+def section_header(c, title, blurb, idx):
+    c.setFillColor(RED); c.rect(0, H - 96, W, 96, stroke=0, fill=1)
+    c.setFillColor(RED2); c.rect(0, H - 96, W, 8, stroke=0, fill=1)
+    c.setFillColor(GOLD); c.rect(0, H - 99, W, 3, stroke=0, fill=1)
+    snow_layer(c, 100 + idx, 40, area=(0, H - 96, W, H), alpha=.6)
+    lights(c, H - 8, amp=7, n=26, seed=idx)
+    c.setFillColor(white); fs = 19
+    while pdfmetrics.stringWidth(title, "FS", fs) > W - 130 and fs > 11: fs -= .5
+    c.setFont("FS", fs); c.drawString(34, H - 58, title)
+    c.setFillColor(GOLD2); c.setFont("F", 10.5); c.drawString(35, H - 76, blurb)
+    star(c, W - 50, H - 55, 22, GOLD, 5, .45); star(c, W - 50, H - 55, 12, GOLD2, 5, .45)
+
+
+# ---------------------------------------------------------------- cards
+MARGIN = 28; GAP = 14
+COL_W = (W - 2 * MARGIN - GAP) / 2
+TOP = H - 114; BOTTOM = 44
+ROW_H = 15; HEAD_H = 46; IMG_H = 100
+
+
+def card_height(rows):
+    return IMG_H + HEAD_H + 22 + len(rows) * ROW_H + 12
+
+
+def draw_card(c, x, ytop, brand, typ, rows, idx):
+    h = card_height(rows); y = ytop - h
+    c.saveState(); c.setFillColor(Color(0, 0, 0, .06)); c.roundRect(x + 2, y - 2.5, COL_W, h, 12, stroke=0, fill=1); c.restoreState()
+    c.setFillColor(white); c.setStrokeColor(GOLD); c.setLineWidth(1.3); c.roundRect(x, y, COL_W, h, 12, stroke=1, fill=1)
+    # image zone
+    iy = ytop - IMG_H
+    c.saveState(); p = c.beginPath(); p.roundRect(x + 4, iy, COL_W - 8, IMG_H - 4, 9); c.clipPath(p, stroke=0, fill=0)
+    c.setFillColor(HexColor("#F1F7F4")); c.rect(x, iy, COL_W, IMG_H, stroke=0, fill=1)
+    c.setFillColor(Color(1, 1, 1, 1)); c.circle(x + COL_W / 2, iy + IMG_H * .46, IMG_H * .46, stroke=0, fill=1)
+    snow_layer(c, 500 + idx, 16, col=HexColor("#b9d4ca"), alpha=.9, area=(x, iy, x + COL_W, ytop), big=True)
+    # snow drift
+    c.setFillColor(white); c.setStrokeColor(HexColor("#dfe9e4")); c.setLineWidth(.5)
+    p = c.beginPath(); p.moveTo(x, iy); p.lineTo(x, iy + 12)
+    for i in range(0, 21): p.lineTo(x + COL_W * i / 20, iy + 11 + 3.5 * math.sin(i * .8 + idx))
+    p.lineTo(x + COL_W, iy); p.close(); c.drawPath(p, stroke=0, fill=1)
+    # product
+    cx = x + COL_W / 2; sl = slug(brand, typ); ph = find_photo(sl)
+    kind = kind_of(brand, typ, rows)
+    if ph:
+        im = cutout(ph); iw, ih = im.size; sc = min((COL_W - 50) / iw, (IMG_H - 50) / ih)
+        dw, dh = iw * sc, ih * sc; shadow(c, cx, iy + 14, dw * .9)
+        c.drawImage(ImageReader(im), cx - dw / 2, iy + 15, dw, dh, mask="auto")
+        hat_y, hat_x = iy + 15 + dh - 2, cx - dw * .12; hw = min(dw * .5, 44)
+    else:
+        top, hx = draw_vector(c, kind, cx, iy + 15, IMG_H - 50, brand, rows)
+        hat_y, hat_x = top - 1, hx; hw = 34
+    santa_hat(c, hat_x, hat_y, hw, tilt=-10)
+    holly(c, x + 20, iy + 18, 13); star(c, x + COL_W - 22, iy + IMG_H - 20, 7, GOLD, 5, .45)
+    snowflake(c, x + 22, iy + IMG_H - 24, 8, 10); c.setStrokeColor(HexColor("#a9c9bd")); snowflake(c, x + COL_W - 40, iy + 48, 6, 20)
+    c.restoreState()
+    # title
+    ty = iy - 6
+    c.setFillColor(GREEN)
+    name = brand
+    fs = 15
+    while pdfmetrics.stringWidth(name, "FB", fs) > COL_W - 28 and fs > 9: fs -= .5
+    c.setFont("FB", fs); c.drawString(x + 14, ty - 14, name)
+    c.setFillColor(RED); c.setFont("F", 9); c.drawString(x + 14, ty - 28, typ.upper() if len(typ) < 26 else typ)
+    # rows
+    ry = ty - HEAD_H + 4
+    c.setFillColor(GREEN); c.roundRect(x + 10, ry - 4, COL_W - 20, 16, 4, stroke=0, fill=1)
+    c.setFillColor(GOLD2); c.setFont("FB", 8)
+    c.drawString(x + 16, ry + 1, "ФАСОВКА"); c.drawRightString(x + COL_W - 16, ry + 1, "ЦЕНА, СУМ")
+    yy = ry - 4
+    for i, r in enumerate(rows):
+        yy -= ROW_H
+        if i % 2 == 0:
+            c.setFillColor(HexColor("#FBF3DD")); c.rect(x + 10, yy - 3.5, COL_W - 20, ROW_H, stroke=0, fill=1)
+        label_txt = r["volume"]
+        note = r["note"].strip()
+        c.setFillColor(INK); c.setFont("FB", 9.5); c.drawString(x + 16, yy + 1, label_txt)
+        if note:
+            nw = pdfmetrics.stringWidth(label_txt, "FB", 9.5)
+            avail = COL_W - 32 - nw - 66
+            n = note
+            while pdfmetrics.stringWidth(n, "F", 7.2) > avail and len(n) > 6: n = n[:-2]
+            if n != note: n = n.rstrip() + "…"
+            c.setFillColor(HexColor("#6a756f")); c.setFont("F", 7.2); c.drawString(x + 16 + nw + 6, yy + 1.2, n)
+        c.setFillColor(RED); c.setFont("FB", 10.5); c.drawRightString(x + COL_W - 16, yy + .5, fmt(r["price"]))
+    return h
+
+
+# ---------------------------------------------------------------- build
+def build():
+    c = canvas.Canvas(OUT_PDF, pagesize=A4)
+    c.setTitle("Asorti — Новогодний каталог"); c.setAuthor("Asorti"); c.setSubject("Бытовая химия — каталог товаров")
+    # pre-layout to know page numbers
+    sections = []   # (cat, [pages: [(col, brand, typ, rows)]])
+    for cat, groups in cats.items():
+        if not groups: continue
+        pages = []; avail = TOP - BOTTOM
+        queue = [(b, t, rows) for (b, t), rows in groups.items()]
+        while queue:
+            cur = []; colh = [0, 0]; rest = []
+            for (b, t, rows) in queue:
+                h = card_height(rows) + 12
+                col = 0 if colh[0] <= colh[1] else 1
+                if colh[col] + h > avail:
+                    col = 1 - col
+                    if colh[col] + h > avail:
+                        rest.append((b, t, rows)); continue
+                cur.append((col, colh[col], b, t, rows)); colh[col] += h
+            pages.append(cur); queue = rest
+        sections.append((cat, pages))
+    # merge «КОНДИЦИОНЕРЫ» into care section's presentation (keep separate pages if own)
+    pg = 3; entries = []
+    for cat, pages in sections:
+        entries.append((CAT_TITLE.get(cat, cat), CAT_BLURB.get(cat, ""), pg, len(cats[cat]), sum(len(v) for v in cats[cat].values())))
+        pg += len(pages)
+    cover(c); contents(c, entries)
+    n = 3; idx = 0
+    for si, (cat, pages) in enumerate(sections):
+        for pi, items in enumerate(pages):
+            bg(c); footer(c, n)
+            snow_layer(c, 40 + n, 28, col=HexColor("#cfe0d8"), alpha=.9, area=(0, 30, W, TOP), big=True)
+            section_header(c, CAT_TITLE.get(cat, cat) + ("" if pi == 0 else " · ещё"), CAT_BLURB.get(cat, ""), si)
+            for col, off, b, t, rows in items:
+                x = MARGIN + col * (COL_W + GAP); ytop = TOP - off - 6
+                draw_card(c, x, ytop, b, t, rows, idx); idx += 1
+            c.showPage(); n += 1
+    # back page
+    bg(c, True); snow_layer(c, 99, 160, alpha=.85); lights(c, H - 22, amp=12, n=24, seed=9)
+    c.setStrokeColor(GOLD); c.setLineWidth(2.2); c.roundRect(24, 24, W - 48, H - 48, 14, stroke=1, fill=0)
+    tree(c, W / 2, 330, 210, 160)
+    c.setFillColor(GOLD); c.setFont("FS", 34); c.drawCentredString(W / 2, 260, "С Новым годом!")
+    c.setFillColor(white); c.setFont("F", 13)
+    c.drawCentredString(W / 2, 230, "Благодарим, что вы с нами. Пусть новый год принесёт")
+    c.drawCentredString(W / 2, 212, "здоровье, тепло и чистоту в каждый дом!")
+    c.setFillColor(GOLD2); c.setFont("FB", 11); c.drawCentredString(W / 2, 170, "Цены указаны в сумах. Актуальность цен уточняйте у менеджера.")
+    c.setFillColor(GOLD); c.setFont("FS", 16); c.drawCentredString(W / 2, 120, "ASORTI")
+    c.showPage(); c.save()
+    # expected photo names
+    with open(os.path.join(PHOTO_DIR, "_expected.txt"), "w", encoding="utf-8") as f:
+        f.write("# Положите фото (белый фон) под этими именами: <имя>.png / .jpg\n")
+        for cat, groups in cats.items():
+            for (b, t) in groups: f.write(f"{slug(b, t)}\t{b} — {t}\n")
+    print("OK", OUT_PDF, "pages:", n)
+
+
+if __name__ == "__main__":
+    build()
