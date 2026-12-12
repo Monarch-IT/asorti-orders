@@ -1,0 +1,37 @@
+# Положите фото (белый фон) под этими именами: <имя>.png / .jpg
+ariel_poroshok	Ariel — Порошок
+ariel_vedro	Ariel — Ведро
+persil_poroshok	Persil — Порошок
+persil_vedro	Persil — Ведро
+tide_poroshok	Tide — Порошок
+tide_vedro	Tide — Ведро
+mif_poroshok	Mif — Порошок
+perwoll_vedro	Perwoll — Ведро
+yumos_poroshok	Yumoş — Порошок
+lenor_poroshok	Lenor — Порошок
+ariel_gel	Ariel — Гель
+persil_gel	Persil — Гель
+iran_gel_gel_dlya_stirki	Иран гель — Гель для стирки
+perwoll_gel_dlya_stirki	Perwoll — Гель для стирки
+ariel_kapsuly_dlya_stirki	Ariel — Капсулы для стирки
+kop_m_plus_kopum_gel	Köpüm Plus(Kopum) — Гель
+barf_chistyaschee_sredstvo	Barf — Чистящее средство
+comet_chistyaschiy_poroshok	Comet — Чистящий порошок
+domestos_chistyaschiy_gel	Domestos — Чистящий гель
+grass_azelit_antizhir	Grass Azelit — Антижир
+pemaluxe_chistyaschiy_poroshok	Pemaluxe — Чистящий порошок
+tualetnyy_utenok_chistyaschiy_gel_dlya_unitaza	Туалетный Утёнок — Чистящий гель (для унитаза)
+fairy_sredstvo_dlya_mytya_posudy	Fairy — Средство для мытья посуды
+grass_chistyaschee_sredstvo	Grass — Чистящее средство
+raksha_raksha_chistyaschiy_poroshok	Raksha (Ракша) — Чистящий порошок
+clear_shampun	Clear — Шампунь
+head_shoulders_shampun	Head & Shoulders — Шампунь
+waschingo_shampun	Waschingo — Шампунь
+yumos_konditsionery	Yumoş — Кондиционеры
+palmolive_shampun	Palmolive — Шампунь
+l_oreal_elseve_shampun	L'Oréal Elseve — Шампунь
+pantene_pro_v_shampun	Pantene Pro-V — Шампунь
+garnier_fructis_shampun	Garnier Fructis — Шампунь
+dove_shampun	Dove — Шампунь
+vernel_konditsionery	Vernel — Кондиционеры
+kerasys_shampun	Kerasys — Шампунь
