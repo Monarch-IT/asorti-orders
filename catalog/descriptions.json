@@ -1,0 +1,108 @@
+{
+  "_comment": "Описание карточек: ключ = slug из catalog/photos/_expected.txt. color — цвет упаковки.",
+  "ariel_poroshok": {
+    "color": "белая или фиолетовая (Color) упаковка"
+  },
+  "ariel_gel": {
+    "color": "белая бутылка"
+  },
+  "ariel_kapsuly_dlya_stirki": {
+    "color": "зелёный пакет"
+  },
+  "persil_poroshok": {
+    "color": "зелёная упаковка"
+  },
+  "persil_gel": {
+    "color": "белая бутылка"
+  },
+  "tide_poroshok": {
+    "color": "оранжевый пакет"
+  },
+  "perwoll_gel_dlya_stirki": {
+    "color": "чёрная или розовая бутылка"
+  },
+  "domestos_chistyaschiy_gel": {
+    "color": "синяя бутылка"
+  },
+  "fairy_sredstvo_dlya_mytya_posudy": {
+    "color": "зелёная бутылка"
+  },
+  "grass_azelit_antizhir": {
+    "color": "белый спрей"
+  },
+  "tualetnyy_utenok_chistyaschiy_gel_dlya_unitaza": {
+    "color": "синяя бутылка"
+  },
+  "clear_shampun": {
+    "color": "тёмно-синий"
+  },
+  "head_shoulders_shampun": {
+    "color": "белый с жёлтым"
+  },
+  "palmolive_shampun": {
+    "color": "красный"
+  },
+  "l_oreal_elseve_shampun": {
+    "color": "синий"
+  },
+  "dove_shampun": {
+    "color": "белый"
+  },
+  "pantene_pro_v_shampun": {
+    "color": "белый с синим"
+  },
+  "garnier_fructis_shampun": {
+    "color": "бирюзовый"
+  },
+  "kerasys_shampun": {
+    "color": "чёрный"
+  },
+  "vernel_konditsionery": {
+    "color": "розовый"
+  },
+  "ariel_vedro": {
+    "color": "белое ведро"
+  },
+  "barf_chistyaschee_sredstvo": {
+    "color": "зелёная, голубая или жёлтая банка"
+  },
+  "comet_chistyaschiy_poroshok": {
+    "color": "синяя, голубая или жёлтая банка"
+  },
+  "pemaluxe_chistyaschiy_poroshok": {
+    "color": "красно-белая банка"
+  },
+  "raksha_raksha_chistyaschiy_poroshok": {
+    "color": "белая банка"
+  },
+  "grass_chistyaschee_sredstvo": {
+    "color": "белый спрей"
+  },
+  "yumos_konditsionery": {
+    "color": "разные цвета по аромату"
+  },
+  "mif_poroshok": {
+    "color": "разноцветная коробка (Свежий цвет)"
+  },
+  "kop_m_plus_kopum_gel": {
+    "color": "фиолетовая бутылка, красная крышка"
+  },
+  "yumos_poroshok": {
+    "color": "синее ведро"
+  },
+  "lenor_poroshok": {
+    "color": "голубая коробка"
+  },
+  "persil_vedro": {
+    "color": "зелёная крышка, белое ведро (Color)"
+  },
+  "tide_vedro": {
+    "color": "оранжевое ведро"
+  },
+  "waschingo_shampun": {
+    "color": "зелёная бутылка"
+  },
+  "iran_gel_gel_dlya_stirki": {
+    "color": "сиреневый (лаванда) и голубой"
+  }
+}
