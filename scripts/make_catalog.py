@@ -54,8 +54,11 @@ MERGE = {"КАПСУЛЫ ДЛЯ СТИРКИ": "ГЕЛИ ДЛЯ СТИРКИ", "
 CAT_TITLE.update({"ГЕЛИ ДЛЯ СТИРКИ": "ГЕЛИ И КАПСУЛЫ ДЛЯ СТИРКИ", "УХОД ЗА СОБОЙ И КОНДИЦИОНЕРЫ": "ШАМПУНИ, УХОД И КОНДИЦИОНЕРЫ"})
 CAT_BLURB.update({"ГЕЛИ ДЛЯ СТИРКИ": "Жидкие средства и капсулы для бережной стирки",
                   "УХОД ЗА СОБОЙ И КОНДИЦИОНЕРЫ": "Шампуни для всей семьи и кондиционеры для белья"})
+# позиции, которых нет в продаже: в приложении остаются, в каталог не попадают
+EXCLUDE = {("Perwoll", "Ведро")}
 cats = OrderedDict((k, OrderedDict()) for k in CAT_ORDER if k not in MERGE)
 for p in products:
+    if (p["brand"], p["type"]) in EXCLUDE: continue
     cats.setdefault(MERGE.get(p["category"], p["category"]), OrderedDict()).setdefault((p["brand"], p["type"]), []).append(p)
 # merge small «КОНДИЦИОНЕРЫ» into the care section visually: keep separate but same page flow
 for k in list(cats):
@@ -521,8 +524,11 @@ def card_height(rows, brand="", typ=""):
     return IMG_H + HEAD_H + 22 + len(rows) * ROW_H + 12 + desc_h(desc_lines(brand, typ, rows))
 
 
-def draw_card(c, x, ytop, brand, typ, rows, idx):
-    h = card_height(rows, brand, typ); y = ytop - h; dl = desc_lines(brand, typ, rows)
+def draw_card(c, x, ytop, brand, typ, rows, idx, h=None, desc_hh=None):
+    """h — высота карточки (по ряду), desc_hh — высота под описание (по ряду), чтобы таблицы стояли на одном уровне."""
+    dl = desc_lines(brand, typ, rows)
+    h = h or card_height(rows, brand, typ); y = ytop - h
+    desc_hh = desc_h(dl) if desc_hh is None else desc_hh
     c.saveState(); c.setFillColor(Color(0, 0, 0, .06)); c.roundRect(x + 2, y - 2.5, COL_W, h, 12, stroke=0, fill=1); c.restoreState()
     c.setFillColor(white); c.setStrokeColor(GOLD); c.setLineWidth(1.3); c.roundRect(x, y, COL_W, h, 12, stroke=1, fill=1)
     # image zone
@@ -573,7 +579,7 @@ def draw_card(c, x, ytop, brand, typ, rows, idx):
         c.setFont("F", DESC_FS); c.setFillColor(HexColor("#4a5650")); c.drawString(x + 14 + pdfmetrics.stringWidth(lab, "FB", DESC_FS), dy, txt)
         dy -= DESC_LH
     # rows
-    ry = ty - HEAD_H + 4 - desc_h(dl)
+    ry = ty - HEAD_H + 4 - desc_hh
     c.setFillColor(GREEN); c.roundRect(x + 10, ry - 4, COL_W - 20, 16, 4, stroke=0, fill=1)
     c.setFillColor(GOLD2); c.setFont("FB", 8)
     c.drawString(x + 16, ry + 1, "ВЕС / ОБЪЁМ"); c.drawRightString(x + COL_W - 16, ry + 1, "ЦЕНА, СУМ")
@@ -597,6 +603,12 @@ def draw_card(c, x, ytop, brand, typ, rows, idx):
 
 
 # ---------------------------------------------------------------- build
+def row_h(row):
+    """Высота ряда карточек (с отступом) и общая высота блока описания."""
+    rdh = max(desc_h(desc_lines(b, t, rows)) for b, t, rows, _ in row)
+    return max(IMG_H + HEAD_H + 22 + len(rows) * ROW_H + 12 + rdh for _, _, rows, _ in row) + 12, rdh
+
+
 def build():
     c = canvas.Canvas(OUT_PDF, pagesize=A4)
     c.setTitle("Asorti — Новогодний каталог"); c.setAuthor("Asorti"); c.setSubject("Бытовая химия — каталог товаров")
@@ -617,15 +629,19 @@ def build():
             new_page(cat, False)
         else:
             lvl = max(colh)
-            if lvl + BAND_H + cards[0][3] <= avail:
+            if lvl + BAND_H + row_h(cards[:2])[0] <= avail:
                 page["items"].append(("band", lvl, cat)); colh = [lvl + BAND_H] * 2
             else:
                 new_page(cat, False)
-        for b, t, rows, h in cards:
-            col = 0 if colh[0] <= colh[1] else 1
-            if colh[col] + h > avail:
-                new_page(cat, True); col = 0
-            page["items"].append(("card", col, colh[col], b, t, rows)); colh[col] += h
+        # карточки идут рядами по две: в ряду одинаковая высота и таблицы на одном уровне
+        for i in range(0, len(cards), 2):
+            row = cards[i:i + 2]
+            rh, rdh = row_h(row)
+            if colh[0] + rh > avail:
+                new_page(cat, True)
+            for col, (b, t, rows, _) in enumerate(row):
+                page["items"].append(("card", col, colh[0], b, t, rows, rh - 12, rdh))
+            colh = [colh[0] + rh] * 2
     cover(c)
     n = 2; idx = 0
     titles = list(cats.keys())
@@ -638,9 +654,9 @@ def build():
             if it[0] == "band":
                 section_band(c, TOP - it[1] - 6, it[2], titles.index(it[2]))
                 continue
-            _, col, off, b, t, rows = it
+            _, col, off, b, t, rows, rh, rdh = it
             x = MARGIN + col * (COL_W + GAP); ytop = TOP - off - 6
-            draw_card(c, x, ytop, b, t, rows, idx); idx += 1
+            draw_card(c, x, ytop, b, t, rows, idx, rh, rdh); idx += 1
         c.showPage(); n += 1
     # back page
     bg(c, True); snow_layer(c, 99, 160, alpha=.85, avoid=[(70, 110, W - 70, 285), (W / 2 - 120, 300, W / 2 + 120, 560)]); lights(c, H - 22, amp=12, n=24, seed=9)
